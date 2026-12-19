@@ -70,7 +70,8 @@ import android.widget.Toast;
 //import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import java.io.File;
 import java.util.Locale;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import lu.fisch.canze.BuildConfig;
 import lu.fisch.canze.R;
@@ -162,7 +163,8 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
     private SharedPreferences settings = null;
 
-    private boolean visible = true;
+    private volatile boolean visible = true;
+    private final ExecutorService btExecutor = Executors.newSingleThreadExecutor();
     public boolean leaveBluetoothOn = false;
     private boolean returnFromWidget = false;
 
@@ -230,48 +232,29 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                     return;
                 }
                 //Device has disconnected
-
-                // only resume if this activity is also visible
-                // jm: changed to always stop the poller and show state change
-                // but only onResume if we are visible
-                //if (visible) {
-                // stop the poller
-                if (device != null)
-                    device.stopAndJoin();
-
-                // inform user
-                // setTitle(TAG + " - disconnected");
                 showBluetoothState(BLUETOOTH_DISCONNECTED);
                 if (!isFinishing()) {
                     toast(R.string.toast_BluetoothLost);
                 }
 
-                try {
-                    // check if application is in foreground
-                    // OR
-                    // we use background mode
-                    if (
-                            (new ForegroundCheckTask()).execute(context).get()==true
-                                    ||
-                                    bluetoothBackgroundMode==true
-                    ) {
-                        // try to reconnect
-                        (new Thread(new Runnable() {
-                            @Override
-                            public void run() {
-                                reloadBluetooth(false);
-                            }
-                        })).start();
-                    } else toast("CanZE is sleeping ...");
-                } catch (ExecutionException e) {
-                    toast(e.getMessage());
-                } catch (InterruptedException e) {
-                    toast(e.getMessage());
-                }
-
-
-                //if (visible) onResume();
-                //}
+                // Abort any blocked connect/retry immediately without blocking the UI thread
+                BluetoothManager.getInstance().cancelConnect();
+                btExecutor.execute(() -> {
+                    stopBluetooth(false);
+                    if (visible || bluetoothBackgroundMode) {
+                        try {
+                            // Give Vgate BT3.0 time to release its RFCOMM channel
+                            Thread.sleep(1000);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        if (visible || bluetoothBackgroundMode) {
+                            reloadBluetooth(false);
+                        }
+                    } else {
+                        toast("CanZE is sleeping ...");
+                    }
+                });
             }
         }
     };
@@ -385,6 +368,11 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
             // as the settings may have changed, we need to reload different things
 
+            // stop any previous device poller before replacing the instance
+            if (device != null) {
+                device.stopPollerAndJoin();
+            }
+
             // create a new device
             if (deviceType == null) deviceType = ""; // overdone, but keep lint happy
             switch (deviceType) {
@@ -416,6 +404,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                 // register application wide fields
                 // registerApplicationFields(); // now done in Fields.load
             }
+            CanzeFieldBridge.INSTANCE.resubscribeAll();
 
             // after loading PREFERENCES we may have new values for "debugLogMode"
             debugLogMode = dataLogger.activate(debugLogMode);
@@ -536,6 +525,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                 } else {
                     // toast("BLUETOOTH_CONNECT Denied!");
                 }
+                break;
             case 101:
                 if (grantResults.length > 0
                         && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -544,6 +534,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                 } else {
                     // toast("BLUETOOTH_SCAN Denied!");
                 }
+                break;
             case 102:
                 if (grantResults.length > 0
                         && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -553,6 +544,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                     // toast("WRITE_EXTERNAL_STORAGE Denied!");
                     storageGranted = false;
                 }
+                break;
         }
     }
 
@@ -766,9 +758,17 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
             this.loadSettings();
         }
 
-        if (!leaveBluetoothOn) {
+        if (bluetoothBackgroundMode && device != null && BluetoothManager.getInstance().isConnected()) {
+            showBluetoothState(BLUETOOTH_CONNECTED);
+            CanzeFieldBridge.INSTANCE.resubscribeAll();
+            device.initConnection();
+        } else if (!leaveBluetoothOn) {
             showBluetoothState(BLUETOOTH_DISCONNECTED);
-            (new Thread(this::reloadBluetooth)).start();
+            final boolean needSettingsReload = (device == null || fields.size() == 0);
+            btExecutor.execute(() -> {
+                reloadBluetooth(needSettingsReload);
+                CanzeFieldBridge.INSTANCE.resubscribeAll();
+            });
         }
 
         if(!displayDone)
@@ -887,6 +887,14 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                 BluetoothManager.RETRIES_INFINITE);
     }
 
+    public void reconnectBluetoothAsync() {
+        BluetoothManager.getInstance().cancelConnect();
+        btExecutor.execute(() -> {
+            stopBluetooth(false);
+            reloadBluetooth(false);
+        });
+    }
+
     @Override
     public void onPause() {
         debug("MainActivity.onPause");
@@ -900,10 +908,9 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
         }
 
         if (!leaveBluetoothOn) {
-            if (device != null)
-                device.clearFields();
             debug("MainActivity.onPause: stopping BT");
-            stopBluetooth();
+            BluetoothManager.getInstance().cancelConnect();
+            btExecutor.execute(() -> stopBluetooth(false));
         }
 
         super.onPause();
@@ -967,6 +974,8 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
         // un-register for bluetooth changes
         this.unregisterReceiver(broadcastReceiver);
+
+        btExecutor.shutdownNow();
 
         super.onDestroy();
     }

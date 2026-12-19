@@ -213,19 +213,17 @@ object CanzeFieldBridge : FieldListener {
 
     fun reconnectBluetooth() {
         _connectionState.value = ConnectionState.CONNECTING
-        Thread {
-            try {
-                val main = MainActivity.getInstance()
-                if (main != null) {
-                    main.reloadBluetooth(false)
-                } else {
+        val main = MainActivity.getInstance()
+        if (main != null) {
+            main.reconnectBluetoothAsync()
+        } else {
+            Thread {
+                try {
                     BluetoothManager.getInstance().connect()
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
-            } finally {
-                refreshConnectionState()
-            }
-        }.start()
+            }.start()
+        }
     }
 
     fun getDouble(sid: String): Double {

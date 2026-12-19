@@ -58,7 +58,7 @@ public abstract class Device {
     private final double minIntervalMultiplicator = 1.3;
     private final double maxIntervalMultiplicator = 2.5;
     double intervalMultiplicator = minIntervalMultiplicator;
-    private boolean deviceIsInitialized = false; // if true initConnection will only start a new pollerthread
+    protected volatile boolean deviceIsInitialized = false; // if true initConnection will only start a new pollerthread
 
     /* ----------------------------------------------------------------
      * Attributes
@@ -89,8 +89,8 @@ public abstract class Device {
 
     private int activityFieldIndex = 0;
 
-    private boolean pollerActive = false;
-    Thread pollerThread;
+    private volatile boolean pollerActive = false;
+    volatile Thread pollerThread;
 
     /**
      * lastInitProblem should be filled with a descriptive problem description by the initDevice implementation. In normal operation we don't care
@@ -111,7 +111,7 @@ public abstract class Device {
         if (BluetoothManager.getInstance().isConnected()) {
             MainActivity.debug("Device.initConnection: BT is connected");
             // make sure we only have one poller task
-            if (pollerThread == null) {
+            if (pollerThread == null || !pollerThread.isAlive()) {
                 MainActivity.debug("Device.initConnection: starting new poller");
                 // post a task to the UI thread
                 setPollerActive(true);
@@ -146,12 +146,19 @@ public abstract class Device {
                             }
                             // dereference the poller thread (it i stopped now anyway!)
                             MainActivity.debug("Device.poller stopped");
-                            pollerThread = null;
+                            if (pollerThread == Thread.currentThread()) {
+                                pollerThread = null;
+                            }
                         } else {
                             MainActivity.debug("Device.poller: initDevice failed");
                             deviceIsInitialized = false;
                             // first check if we have not yet been killed!
-                            if (isPollerActive()) {
+                            boolean shouldRestart = isPollerActive();
+                            setPollerActive(false);
+                            if (pollerThread == Thread.currentThread()) {
+                                pollerThread = null;
+                            }
+                            if (shouldRestart) {
                                 MainActivity.debug("Device.poller: restarting Bluetooth");
                                 // drop the BT connexion and try again
                                 (new Thread(new Runnable() {
@@ -161,8 +168,6 @@ public abstract class Device {
                                         MainActivity.getInstance().stopBluetooth(false);
                                         // reload the BT with filter registration
                                         MainActivity.getInstance().reloadBluetooth(false);
-                                        //BluetoothManager.getInstance().connect();
-                                        pollerThread = null; // but we are still quitting the poller thread
                                     }
                                 })).start();
                             }
@@ -324,14 +329,14 @@ public abstract class Device {
                 Field field = Collections.min(applicationFields, new Comparator<Field>() {
                     @Override
                     public int compare(Field lhs, Field rhs) {
-                        return (int) (lhs.getLastRequest() + lhs.getInterval() - (rhs.getLastRequest() + rhs.getInterval()));
+                        return Long.compare(lhs.getLastRequest() + lhs.getInterval(), rhs.getLastRequest() + rhs.getInterval());
                     }
                 });
 
                 // return it's index in the global registered field array
                 if (field.isDue(referenceTime)) {
                     //MainActivity.debug(Calendar.getInstance().getTimeInMillis()/1000.+" > Chosing: "+field.getSID());
-                    MainActivity.debug("Device.getNextField (" + pollerThread.getId() + "): applicationFields, " + field.getSID());
+                    MainActivity.debug("Device.getNextField (" + Thread.currentThread().getId() + "): applicationFields, " + field.getSID());
                     return field;
                 }
             }
@@ -342,14 +347,14 @@ public abstract class Device {
                 Field field = Collections.min(activityFieldsScheduled, new Comparator<Field>() {
                     @Override
                     public int compare(Field lhs, Field rhs) {
-                        return (int) (lhs.getLastRequest() + lhs.getInterval() - (rhs.getLastRequest() + rhs.getInterval()));
+                        return Long.compare(lhs.getLastRequest() + lhs.getInterval(), rhs.getLastRequest() + rhs.getInterval());
                     }
                 });
 
                 // return it's index in the global registered field array
                 if (field.isDue(referenceTime)) {
                     //MainActivity.debug(Calendar.getInstance().getTimeInMillis()/1000.+" > Chosing: "+field.getSID());
-                    MainActivity.debug("Device.getNextField (" + pollerThread.getId() + "): activityFieldsScheduled, " + field.getSID());
+                    MainActivity.debug("Device.getNextField (" + Thread.currentThread().getId() + "): activityFieldsScheduled, " + field.getSID());
                     return field;
                 }
             }
@@ -357,11 +362,11 @@ public abstract class Device {
             if (activityFieldsAsFastAsPossible.size() > 0) {
                 activityFieldIndex = (activityFieldIndex + 1) % activityFieldsAsFastAsPossible.size();
                 Field field = activityFieldsAsFastAsPossible.get(activityFieldIndex);
-                MainActivity.debug("Device.getNextField (" + pollerThread.getId() + "): activityFieldsAsFastAsPossible, " + field.getSID());
+                MainActivity.debug("Device.getNextField (" + Thread.currentThread().getId() + "): activityFieldsAsFastAsPossible, " + field.getSID());
                 return field;
             }
 
-            MainActivity.debug("Device.getNextField (" + pollerThread.getId() + "): empty:" + applicationFields.size() + " / " + activityFieldsScheduled.size() + " / " + activityFieldsAsFastAsPossible.size());
+            MainActivity.debug("Device.getNextField (" + Thread.currentThread().getId() + "): empty:" + applicationFields.size() + " / " + activityFieldsScheduled.size() + " / " + activityFieldsAsFastAsPossible.size());
 
             return null;
         }

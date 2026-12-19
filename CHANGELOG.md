@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-19
+
+### Fixed
+- **Screen-off & reconnect lifecycle**: serialize Bluetooth stop/reload via a single-threaded executor off the UI thread, cancel blocked connects/retries on `onPause`/`ACTION_ACL_DISCONNECTED`, avoid reloading all CSVs on every wake, re-subscribe `CanzeFieldBridge` listeners, and add a 1 s RFCOMM release delay before reconnecting.
+- **Vgate/ELM327 startup reset & timeouts**: remove shadowed `ELM327.deviceIsInitialized`, reset init state on `stopAndJoin()`, raise `atws`/`atz` timeout to 1500 ms with cold-reset `atz` fallback, wait for `>` prompt on reset banners, break immediately on disconnect/`IOException`, and restore `generalTimeout` in `finally`.
+- **Dead-socket & poller race fixes**: make `retry`/`pollerActive`/`pollerThread` `volatile`, close streams and null socket on `IOException`/close, fall back to RFCOMM ch1 if SPP socket creation fails, fix `pollerThread = null` race and `Long.compare` overflow in `Device`, and stop orphaned pollers in `loadSettings()`.
+- **Permission switch fallthrough**: add missing `break;` statements in `MainActivity.onRequestPermissionsResult()`.
+
 ## [2.2.0] - 2026-12-19
 
 ### Added

@@ -56,10 +56,18 @@ public class ELM327 extends Device {
     private static final char EOM2 = '>';
     private static final char EOM3 = '?';
 
-    private boolean deviceIsInitialized = false;
-
     private int lastId = 0; // used to skip sending unneeded commands
     private boolean lastCommandWasFreeFrame = false; // ditto
+
+    private int parseElmVersion(String response) {
+        String upper = response.toUpperCase();
+        if (upper.contains("V1.3")) return 13;
+        if (upper.contains("V1.4")) return 14;
+        if (upper.contains("V1.5")) return 15;
+        if (upper.contains("V2.")) return 20;
+        if (upper.contains("INNOCAR")) return 8015;
+        return 0;
+    }
 
 
     protected boolean initDevice(int toughness, int retries) {
@@ -119,15 +127,26 @@ public class ELM327 extends Device {
         killCurrentOperation();
 
         if (toughness == TOUGHNESS_HARD || toughness == TOUGHNESS_MEDIUM) {
-            // the default 500mS should be enough to answer, however, the answer contains various <cr>'s, so we need to set untilEmpty to true
-            response = sendAndWaitForAnswer("atws", 500, true, -1, true);
+            // Give Vgate iCar BT3.0 extra time to wake/reset on car startup
+            int previousTimeout = generalTimeout;
+            generalTimeout = 1500;
+            try {
+                response = sendAndWaitForAnswer("atws", 500, true, -1, true).trim();
+                MainActivity.debug("ELM327: version: [" + response + "]");
+                if (toughness == TOUGHNESS_HARD && (response.isEmpty() || parseElmVersion(response) == 0)) {
+                    MainActivity.debug("ELM327: atws returned empty/unrecognized, retrying with cold reset atz");
+                    flushWithTimeout(500);
+                    response = sendAndWaitForAnswer("atz", 500, true, -1, true).trim();
+                    MainActivity.debug("ELM327: atz version: [" + response + "]");
+                }
+            } finally {
+                generalTimeout = previousTimeout;
+            }
         } else { // TOUGHNESS_WEAK
-            response = sendAndWaitForAnswer("atd", 500, true, -1, true);
+            response = sendAndWaitForAnswer("atd", 500, true, -1, true).trim();
             MainActivity.debug("ELM327: version = " + response);
         }
-        MainActivity.debug("ELM327: version: [" + response + "]");
 
-        response = response.trim();
         if (response.equals("")) {
             lastInitProblem = "ELM is not responding (toughness = " + toughness + ")";
             MainActivity.toast(MainActivity.TOAST_ELM, lastInitProblem);
@@ -136,17 +155,8 @@ public class ELM327 extends Device {
 
         // only do version control at a full reset
         if (toughness <= TOUGHNESS_MEDIUM) {
-            if (response.toUpperCase().contains("V1.3")) {
-                elmVersion = 13;
-            } else if (response.toUpperCase().contains("V1.4")) {
-                elmVersion = 14;
-            } else if (response.toUpperCase().contains("V1.5")) {
-                elmVersion = 15;
-            } else if (response.toUpperCase().contains("V2.")) {
-                elmVersion = 20;
-            } else if (response.toUpperCase().contains("INNOCAR")) {
-                elmVersion = 8015;
-            } else {
+            elmVersion = parseElmVersion(response);
+            if (elmVersion == 0) {
                 lastInitProblem = "Unrecognized ELM version response [" + response.replace("\r", "<cr>").replace(" ", "<sp>") + "]";
                 MainActivity.toast(MainActivity.TOAST_ELM, lastInitProblem);
                 return false;
@@ -389,10 +399,14 @@ public class ELM327 extends Device {
         long end = Calendar.getInstance().getTimeInMillis() + generalTimeout;
         boolean timedOut = false;
         while (!stop && !timedOut) {
+            if (!BluetoothManager.getInstance().isConnected()) {
+                timedOut = true;
+                break;
+            }
             //MainActivity.debug("Delta = "+(Calendar.getInstance().getTimeInMillis()-start));
             try {
                 // read a byte
-                if (BluetoothManager.getInstance().isConnected() && BluetoothManager.getInstance().available() > 0) {
+                if (BluetoothManager.getInstance().available() > 0) {
                     //MainActivity.debug("Reading ...");
                     int data = BluetoothManager.getInstance().read();
                     //MainActivity.debug("... done");
@@ -420,25 +434,31 @@ public class ELM327 extends Device {
                                     end = Calendar.getInstance().getTimeInMillis() + generalTimeout; // so restart the timeout
                                 }
                             } else { // if (untilEmpty) {
-                                stop = (BluetoothManager.getInstance().available() == 0);
-                                // a problem here is that we assume the next character is already available, which might not be the case, so adding.....
-                                if (stop) {
-                                    // wait a fraction
-                                    try {
-                                        //Thread.sleep(50);
-                                        if (waitMillis > 50) {
+                                // For reset banners (atws/atz, waitMillis > 50), don't stop on early \r echo before '>' prompt arrives
+                                boolean waitingForResetPrompt = (waitMillis > 50 && ch != EOM2);
+                                if (waitingForResetPrompt) {
+                                    end = Calendar.getInstance().getTimeInMillis() + generalTimeout;
+                                } else {
+                                    stop = (BluetoothManager.getInstance().available() == 0);
+                                    // a problem here is that we assume the next character is already available, which might not be the case, so adding.....
+                                    if (stop) {
+                                        // wait a fraction
+                                        try {
+                                            //Thread.sleep(50);
+                                            if (waitMillis > 50) {
                                                 Thread.sleep(400);
                                             } else {
                                                 Thread.sleep(50);
                                             }
-                                        end = Calendar.getInstance().getTimeInMillis() + generalTimeout;
-                                    } catch (InterruptedException e) {
-                                        // do nothing
+                                            end = Calendar.getInstance().getTimeInMillis() + generalTimeout;
+                                        } catch (InterruptedException e) {
+                                            // do nothing
+                                        }
+                                        stop = (BluetoothManager.getInstance().available() == 0);
+                                    } else {
+                                        if (--maxUntilEmptyCounter <= 0)
+                                            timedOut = true; // well, this is a timed"In", as in, too many lines
                                     }
-                                    stop = (BluetoothManager.getInstance().available() == 0);
-                                } else {
-                                    if (--maxUntilEmptyCounter <= 0)
-                                        timedOut = true; // well, this is a timed"In", as in, too many lines
                                 }
                             }
                         } else {
@@ -462,7 +482,9 @@ public class ELM327 extends Device {
                 }
 
             } catch (IOException e) {
-                // ignore: e.printStackTrace();
+                MainActivity.debug("ELM327: sendAndWaitForAnswer IOException: " + e.getMessage());
+                timedOut = true;
+                break;
             }
         }
 
@@ -514,16 +536,19 @@ public class ELM327 extends Device {
         MainActivity.debug("ELM327: requestFreeFrame > TIMEOUT = " + generalTimeout);
 
         // 10 ms plus repeat time timeout, do not wait until empty, do not count lines, add \r to command
-        hexData = sendAndWaitForAnswer("atma", frame.getInterval() + 10);
+        try {
+            hexData = sendAndWaitForAnswer("atma", frame.getInterval() + 10);
 
-        MainActivity.debug("ELM327: requestFreeFrame > hexData = [" + hexData + "]");
-        // the dongle starts babbling now. sendAndWaitForAnswer should stop at the first full line
-        // ensure any running operation is stopped
-        // sending a return might restart the last command. Bad plan.
-        sendNoWait("x");
-        // let it settle down, the ELM should indicate STOPPED then prompt >
-        flushWithTimeout(100, '>');
-        generalTimeout = DEFAULT_TIMEOUT;
+            MainActivity.debug("ELM327: requestFreeFrame > hexData = [" + hexData + "]");
+            // the dongle starts babbling now. sendAndWaitForAnswer should stop at the first full line
+            // ensure any running operation is stopped
+            // sending a return might restart the last command. Bad plan.
+            sendNoWait("x");
+            // let it settle down, the ELM should indicate STOPPED then prompt >
+            flushWithTimeout(100, '>');
+        } finally {
+            generalTimeout = DEFAULT_TIMEOUT;
+        }
 
         // atar     (clear filter)
         // AM has suggested the atar might not be neccesary as it might only influence cra filters and they are always set
@@ -737,6 +762,9 @@ public class ELM327 extends Device {
     @Override
     public void stopAndJoin() {
         super.stopAndJoin();
+        deviceIsInitialized = false;
+        lastId = 0;
+        lastCommandWasFreeFrame = false;
         BluetoothManager.getInstance().disconnect();
     }
 }

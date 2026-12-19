@@ -95,7 +95,7 @@ public class BluetoothManager {
     private String connectBluetoothAddress = null;
     private boolean connectSecure;
     private int connectRetries;
-    private boolean retry = true;
+    private volatile boolean retry = true;
 
     private void debug(String text) {
         MainActivity.debug(this.getClass().getSimpleName() + ": " + text);
@@ -197,12 +197,10 @@ public class BluetoothManager {
             if (bluetoothAddress != null && !bluetoothAddress.isEmpty() && getHardwareState() == STATE_BLUETOOTH_ACTIVE) {
 
                 // make sure there is no more active connection
-                if (bluetoothSocket != null && bluetoothSocket.isConnected()) {
+                if (bluetoothSocket != null) {
                     try {
                         debug("Closing previous socket");
-                        // bluetoothSocket.close();
                         closeSocketAndclearFileDescriptor();
-                        bluetoothSocket = null;
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -220,7 +218,11 @@ public class BluetoothManager {
                     debug("Create new socket");
                     bluetoothSocket = createBluetoothSocket(device, secure);
                 } catch (IOException e) {
-                    e.printStackTrace();
+                    debug("Primary SPP socket creation failed, trying RFCOMM ch1 fallback");
+                    bluetoothSocket = createFallbackSocket(device, secure);
+                    if (bluetoothSocket == null) {
+                        e.printStackTrace();
+                    }
                 }
 
                 // discovery is resource intensive so make sure it is stopped
@@ -235,6 +237,7 @@ public class BluetoothManager {
                         } catch (IOException primaryErr) {
                             debug("Primary SPP connect failed, trying RFCOMM ch1 fallback");
                             closeSocketAndclearFileDescriptor();
+                            if (!retry) return;
                             BluetoothSocket fallback = createFallbackSocket(device, secure);
                             if (fallback == null) throw primaryErr;
                             bluetoothSocket = fallback;
@@ -254,14 +257,13 @@ public class BluetoothManager {
                     if(bluetoothSocket!=null)
                         outputStream = bluetoothSocket.getOutputStream();
 
-                    // execute attached event
-                    if (bluetoothEvent != null)
-                        bluetoothEvent.onAfterConnect(bluetoothSocket);
-
                     // stop here and return if everything went well
-                    if(inputStream != null && outputStream != null) {
+                    if(bluetoothSocket != null && bluetoothSocket.isConnected() && inputStream != null && outputStream != null) {
                         retryAttempt = 0;
                         debug("Connected");
+                        // execute attached event only when socket and both streams are ready
+                        if (bluetoothEvent != null)
+                            bluetoothEvent.onAfterConnect(bluetoothSocket);
                         return;
                     }
                 } catch (IOException | SecurityException e) {
@@ -300,12 +302,16 @@ public class BluetoothManager {
                             public void run() {
                                 try {
                                     Thread.sleep(backoffMs);
+                                } catch (InterruptedException e) {
+                                    return;
                                 } catch (Exception e) {
                                     // ignore
                                 }
+                                if (!retry) return;
                                 (new Thread(new Runnable() {
                                     @Override
                                     public void run() {
+                                        if (!retry) return;
                                         BluetoothManager.getInstance().privateConnect(bluetoothAddress, secure, retries - 1);
                                     }
                                 })).start();
@@ -331,6 +337,18 @@ public class BluetoothManager {
         }
     }
 
+    public void cancelConnect() {
+        if (dummyMode) return;
+
+        retry = false;
+        synchronized (retryLock) {
+            if (retryThread != null && retryThread.isAlive()) {
+                retryThread.interrupt();
+            }
+        }
+        closeSocketAndclearFileDescriptor();
+    }
+
     public void disconnect() {
 
         if (dummyMode) return;
@@ -341,16 +359,22 @@ public class BluetoothManager {
 
             retry = false;
 
-            if (retryThread != null && retryThread.isAlive()) {
+            Thread threadToJoin;
+            synchronized (retryLock) {
+                threadToJoin = retryThread;
+                if (threadToJoin != null && threadToJoin.isAlive()) {
+                    threadToJoin.interrupt();
+                }
+            }
+
+            if (threadToJoin != null && threadToJoin.isAlive() && threadToJoin != Thread.currentThread()) {
                 debug("Waiting for retry-thread to stop ...");
-                retryThread.join();
+                threadToJoin.join(1500);
             }
 
             debug("Closing socket");
             // close the socket
-            if (bluetoothSocket != null)
-                // bluetoothSocket.close();
-                closeSocketAndclearFileDescriptor();
+            closeSocketAndclearFileDescriptor();
 
             // execute attached event
             if (bluetoothEvent != null) bluetoothEvent.onAfterDisconnect();
@@ -384,6 +408,7 @@ public class BluetoothManager {
                 }
             } catch (IOException e) {
                 MainActivity.debug("BT: Error sending > " + e.getMessage());
+                closeSocketAndclearFileDescriptor();
             }
         } else {
             MainActivity.debug("Write failed! Socket is closed ... M = " + message);
@@ -394,7 +419,7 @@ public class BluetoothManager {
 
         if (dummyMode || bluetoothSocket == null) return 0;
 
-        if (bluetoothSocket.isConnected())
+        if (bluetoothSocket.isConnected() && inputStream != null)
             return inputStream.read(buffer);
         else
             return 0;
@@ -451,6 +476,24 @@ public class BluetoothManager {
     *
     */
     private synchronized void closeSocketAndclearFileDescriptor() {
+        try {
+            if (inputStream != null) {
+                inputStream.close();
+            }
+        } catch (Exception e) {
+            /* do nothing */
+        } finally {
+            inputStream = null;
+        }
+        try {
+            if (outputStream != null) {
+                outputStream.close();
+            }
+        } catch (Exception e) {
+            /* do nothing */
+        } finally {
+            outputStream = null;
+        }
         if (bluetoothSocket == null) return;
         try {
             if (Build.VERSION.SDK_INT < 23) {
@@ -464,6 +507,8 @@ public class BluetoothManager {
             bluetoothSocket.close();
         } catch (Exception e) {
             /* do nothing */
+        } finally {
+            bluetoothSocket = null;
         }
     }
 
