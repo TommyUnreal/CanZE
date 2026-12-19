@@ -53,3 +53,23 @@ obj/
 *.jks
 
 compiler.xml
+
+# Secrets & local config (never commit)
+secrets/
+canze-local.json
+*.secret.json
+.env
+.env.*
+!.env.example
+
+
+# APM dependencies
+apm_modules/
+
+# Local AI agent & APM tooling
+.agents/
+.apm-local/
+.gemini/
+.kotlin/
+apm.yml
+apm.lock.yaml

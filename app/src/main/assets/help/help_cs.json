@@ -1,0 +1,218 @@
+{
+  "screens": {
+    "driving": {
+      "title": "Jízda",
+      "summary": "Hlavní přehled jízdy v reálném čase: stav nabití (SoC), odhadovaný dojezd, okamžitý výkon a rekuperace, rychlost a průměrná spotřeba.",
+      "normalRange": "Běžná spotřeba ZOE Q210: 12–16 kWh/100 km v létě, 18–24 kWh/100 km v zimě.",
+      "tip": "Klepněte na libovolnou kartu metriky pro její jednoduché vysvětlení."
+    },
+    "cockpit": {
+      "title": "Cockpit (Dash)",
+      "summary": "Přehledný palubní přístrojový panel optimalizovaný pro rychlý pohled v držáku na šířku.",
+      "tip": "Otočte telefon na šířku pro větší číslice a boční navigaci."
+    },
+    "consumption": {
+      "title": "Spotřeba",
+      "summary": "Okamžitá a průměrná spotřeba energie, aktuální výkon pohonu a živý graf spotřeby v závislosti na rychlosti.",
+      "normalRange": "Ustálená jízda 90 km/h: cca 14–16 kWh/100 km. Dálnice 110 km/h: cca 20–24 kWh/100 km."
+    },
+    "range": {
+      "title": "Dojezd",
+      "summary": "Porovnává odhad dojezdu přímo z vozu a vlastní výpočet CanZE podle dostupné energie v baterii (kWh) a stylu jízdy.",
+      "normalRange": "ZOE Q210 (22 kWh): reálně 110–150 km v létě, 80–110 km v zimě."
+    },
+    "braking": {
+      "title": "Brzdění a rekuperace",
+      "summary": "Ukazuje, jak velkou část brzdného momentu přebírá elektromotor (rekuperace zpět do baterie) a jakou část ztrácíte v třecích brzdách.",
+      "tip": "Plynulým předvídavým brzděním udržíte většinu zpomalení v zelené rekuperační zóně."
+    },
+    "speedcontrol": {
+      "title": "Průměrná rychlost",
+      "summary": "Měří přesnou průměrnou rychlost mezi dvěma body (užitečné pro úsekové měření nebo test efektivity jízdy).",
+      "tip": "Klepnutím na tlačítko spustíte nebo resetujete měření."
+    },
+    "charging": {
+      "title": "Nabíjení",
+      "summary": "Kompletní přehled aktuálního nabíjení přes palubní nabíječku Chameleon (43 kW AC u ZOE Q210): nabíjecí výkon, proud pilotního signálu, fáze, čas do plna a stav konektoru.",
+      "normalRange": "Wallbox 11 kW (3×16 A), 22 kW (3×32 A) nebo rychlé AC 43 kW."
+    },
+    "charging_prediction": {
+      "title": "Predikce nabíjení",
+      "summary": "Odhaduje zbývající čas do vybraných úrovní nabití (např. 80 % a 100 %) podle teploty baterie a dostupného AC výkonu.",
+      "tip": "V zimě pod 5 °C baterie omezuje maximální nabíjecí výkon."
+    },
+    "charging_graph": {
+      "title": "Nabíjecí grafy",
+      "summary": "Živé křivky výkonu nabíjení, maximálního povoleného příkonu baterie, proudu pilotu a teploty baterie v čase."
+    },
+    "charging_history": {
+      "title": "Historie nabíjení",
+      "summary": "Posledních 10 nabíjecích relací uložených přímo v řídicí jednotce EVC a souhrn celkově spotřebované i zrekuperované energie."
+    },
+    "charging_tech": {
+      "title": "Chameleon Tech (BCB/OBC)",
+      "summary": "Nízkoúrovňové údaje ze sítě: napětí a proudy všech 3 fází, zemní odpor (PE) a stav kontroleru nabíječky Chameleon.",
+      "normalRange": "Fázové napětí 215–245 V; zemní odpor ideálně pod 100 Ω.",
+      "tip": "Pokud ZOE odmítne nabíjet, bývá nejčastější příčinou špatné uzemnění nebo vyšší svodový proud."
+    },
+    "battery": {
+      "title": "Baterie a SOH",
+      "summary": "Zdraví trakční baterie (SOH), rozdíl mezi uživatelským a reálným SoC, dostupná energie (kWh), napětí a teplota baterie.",
+      "normalRange": "SOH pro starší ZOE Q210: 75–95 % je běžné; pod 75 % už je výraznější pokles kapacity."
+    },
+    "cells": {
+      "title": "Heatmapa 96 článků",
+      "summary": "Napětí každého z 96 sériově zapojených článků trakční baterie. Umožňuje okamžitě odhalit slabý nebo rozbalancovaný článek.",
+      "normalRange": "Rozdíl mezi nejvyšším a nejnižším článkem (Δ) do 20 mV je výborný; nad 50 mV zbystřete."
+    },
+    "temps": {
+      "title": "Teploty 12 modulů",
+      "summary": "Zobrazuje teploty všech 12 teplotních zón uvnitř bateriového packu.",
+      "normalRange": "Ideálně 15–30 °C. Nad 38 °C baterie snižuje nabíjecí výkon."
+    },
+    "aux12v": {
+      "title": "12V pomocná baterie",
+      "summary": "Sleduje napětí a proud 12V akumulátoru a zatížení DC-DC měniče. Slabá 12V baterie je nejčastější příčinou náhodných chyb u Renault ZOE.",
+      "normalRange": "V klidu 12,4–12,8 V; při zapnutém voze (DC-DC dobíjí) 13,5–14,5 V.",
+      "tip": "Pokud v klidu klesne pod 12,0 V, preventivně 12V baterii vyměňte."
+    },
+    "leak": {
+      "title": "Svodové proudy",
+      "summary": "Měří stejnosměrné (DC) a střídavé (LF/HF/EHF) svodové proudy při nabíjení.",
+      "tip": "Vysoké svodové proudy způsobují přerušování nabíjení nebo vyhazování proudového chrániče."
+    },
+    "dtc": {
+      "title": "Diagnostika DTC",
+      "summary": "Čte a maže chybové kódy (DTC) z řídicích jednotek ZOE Q210 a zobrazuje u každého kódu jednoduché české vysvětlení, závažnost, odpověď 'Můžu jet dál?' a postup řešení.",
+      "tip": "Režim bezpečného skenování všech jednotek automaticky přeskakuje AIRBAG a ESC. Databázi všech 754 kódů lze prohledávat i offline bez auta."
+    },
+    "tires": {
+      "title": "Pneumatiky (TPMS)",
+      "summary": "Tlaky v barech/mbar a stavy ventilků TPMS všech 4 kol.",
+      "normalRange": "Doporučený tlak pro ZOE Q210 bývá cca 2,4–2,6 bar (aktualizuje se až během jízdy)."
+    },
+    "climate": {
+      "title": "Klimatizace a tepelné čerpadlo",
+      "summary": "Příkon topení/chlazení, režim tepelného čerpadla, tlak chladiva, teplota výparníku a stav PTC relé."
+    },
+    "firmware": {
+      "title": "Firmware ECU",
+      "summary": "Seznam řídicích jednotek ve vozidle a jejich ID/verze firmwaru."
+    },
+    "alldata": {
+      "title": "Všechna CAN data",
+      "summary": "Výpis živých hodnot polí ze zvolené řídicí jednotky — vhodné pro pokročilou diagnostiku."
+    },
+    "cansee": {
+      "title": "CanSee",
+      "summary": "Monitorování komunikace a připojení pro síťové/Wi-Fi brány CanSee."
+    },
+    "elmtest": {
+      "title": "Test ELM327 adaptéru",
+      "summary": "Ověří, zda váš adaptér Vgate iCar BT3.0 správně podporuje příkazy ISO-TP a free frames potřebné pro Renault ZOE."
+    },
+    "fieldtest": {
+      "title": "Field Test",
+      "summary": "Vývojářská obrazovka pro testování odezvy jednotlivých polí z CAN sběrnice."
+    },
+    "logging": {
+      "title": "Logování",
+      "summary": "Nastavení lokálního záznamu vybraných CAN dat a přehled stavu offline fronty telemetrie pro domácí server."
+    },
+    "research": {
+      "title": "Výzkum (Research)",
+      "summary": "Experimentální obrazovka pro sledování nestandardních nebo testovacích parametrů."
+    },
+    "widgets": {
+      "title": "Vlastní panely",
+      "summary": "Rychlý přehled vybraných metrik z různých sekcí na jedné obrazovce."
+    },
+    "legacytest": {
+      "title": "Testy ostatních modelů",
+      "summary": "Diagnostické zkratky zděděné z původního CanZE pro modely Twizy a Twingo III (pro ZOE Q210 není nutné používat)."
+    },
+    "settings": {
+      "title": "Nastavení a synchronizace",
+      "summary": "Nastavení Bluetooth adaptéru Vgate iCar BT3.0, profilu vozu (ZOE Q210), jazyka CZ/EN, světlého/tmavého motivu, automatické Wi-Fi synchronizace na vlastní domácí server (zoe-telemetry) a importu konfigurace."
+    }
+  },
+  "metrics": {
+    "soc": {
+      "title": "Usable SoC (Uživatelský stav nabití)",
+      "summary": "Procento nabití baterie, které vidíte na přístrojové desce vozu. Renault si ponechává horní i spodní bezpečnostní rezervu.",
+      "normalRange": "0–100 %"
+    },
+    "real_soc": {
+      "title": "Real SoC (Skutečný stav nabití)",
+      "summary": "Fyzický stav nabití chemických článků bez započítané rezervy BMS.",
+      "normalRange": "U plně nabitého ZOE Q210 bývá kolem 96–99 %, u vybitého cca 4–7 %."
+    },
+    "soh": {
+      "title": "SOH (State of Health — zdraví baterie)",
+      "summary": "Udává, kolik procent původní kapacity si trakční baterie stále drží oproti novému stavu.",
+      "normalRange": "85–100 % výborné • 75–85 % dobré • pod 75 % znatelná degradace.",
+      "tip": "SOH může mírně kolísat podle venkovní teploty a vyvážení článků."
+    },
+    "range": {
+      "title": "Odhadovaný dojezd",
+      "summary": "Počet kilometrů, které vůz odhaduje ujet podle posledních cca 200 km stylu jízdy a zbývající energie.",
+      "normalRange": "ZOE Q210 (22 kWh): 80–150 km podle ročního období."
+    },
+    "power": {
+      "title": "Výkon pohonu / rekuperace (kW)",
+      "summary": "Kladná hodnota znamená odběr z baterie (zrychlování), záporná hodnota znamená rekuperaci (dobíjení baterie při brzdění).",
+      "normalRange": "ZOE Q210 max výkon cca 65 kW; max rekuperace cca -30 kW."
+    },
+    "consumption": {
+      "title": "Průměrná spotřeba (kWh/100 km)",
+      "summary": "Kolik kilowatthodin energie spotřebuje auto na ujetí 100 kilometrů.",
+      "normalRange": "Léto: 12–16 kWh/100 km • Zima: 18–24 kWh/100 km."
+    },
+    "hv_temp": {
+      "title": "Teplota trakční baterie",
+      "summary": "Průměrná teplota uvnitř vysokonapěťové baterie.",
+      "normalRange": "Optimálně 15–30 °C. Pod 5 °C klesá dojezd i rychlost nabíjení."
+    },
+    "hv_voltage": {
+      "title": "Napětí trakční baterie (V)",
+      "summary": "Celkové stejnosměrné napětí všech 96 sériově zapojených článků.",
+      "normalRange": "Cca 330 V (vybitá) až 398 V (plně nabitá)."
+    },
+    "hv_current": {
+      "title": "Proud trakční baterie (A)",
+      "summary": "Okamžitý proud tekoucí z baterie (jízda) nebo do baterie (nabíjení/rekuperace)."
+    },
+    "avail_energy": {
+      "title": "Dostupná energie (kWh)",
+      "summary": "Množství energie, které je v baterii reálně připraveno pro další jízdu.",
+      "normalRange": "Nová Q210 má využitelných ~22 kWh (s věkem typicky 17–20 kWh při 100 %)."
+    },
+    "aux_12v": {
+      "title": "Napětí 12V baterie",
+      "summary": "Napájí všechny řídicí jednotky, světla i zámek nabíjecího portu.",
+      "normalRange": "12,4–12,8 V v klidu; 13,5–14,5 V při aktivním voze.",
+      "tip": "Slabá 12V baterie způsobuje falešné chyby EVC/PEB a brání startu."
+    },
+    "cell_delta": {
+      "title": "Rozdíl napětí článků (Δ mV)",
+      "summary": "Rozdíl mezi nejsilnějším a nejslabším článkem ze všech 96 článků baterie.",
+      "normalRange": "Do 20 mV výborný stav • 20–50 mV běžné stáří • nad 50 mV doporučená kontrola.",
+      "tip": "Pro přesné měření sledujte Δ po dobití na 100 % a krátkém ustálení."
+    },
+    "charging_power": {
+      "title": "Nabíjecí výkon (kW)",
+      "summary": "Aktuální rychlost ukládání energie do trakční baterie.",
+      "normalRange": "U ZOE Q210 Chameleon umí AC od ~2 kW až po 43 kW."
+    },
+    "pilot_amps": {
+      "title": "Proud pilotního signálu (A)",
+      "summary": "Maximální proud na jednu fázi, který nabíjecí stanice / wallbox povoluje autu odebírat.",
+      "normalRange": "Typicky 10 A (zásuvka), 16 A (11 kW), 32 A (22 kW), 63 A (43 kW)."
+    },
+    "ground_res": {
+      "title": "Zemní odpor PE (Ω)",
+      "summary": "Odpor ochranného uzemnění změřený nabíječkou Chameleon před spuštěním nabíjení.",
+      "normalRange": "Pod 100 Ω je bez problémů. Nad ~150 Ω může ZOE nabíjení odmítnout."
+    }
+  }
+}

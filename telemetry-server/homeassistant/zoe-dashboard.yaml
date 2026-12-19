@@ -1,0 +1,128 @@
+title: Renault ZOE Q210
+views:
+  - title: Overview
+    path: overview
+    icon: mdi:car-electric
+    cards:
+      - type: horizontal-stack
+        cards:
+          - type: gauge
+            entity: sensor.zoe_soc
+            name: SoC
+            min: 0
+            max: 100
+            severity:
+              red: 0
+              yellow: 20
+              green: 40
+          - type: gauge
+            entity: sensor.zoe_soh
+            name: SOH
+            min: 50
+            max: 100
+            severity:
+              red: 50
+              yellow: 72
+              green: 85
+      - type: entities
+        title: Renault ZOE Ph1 Q210 (VF1AG000000000000)
+        entities:
+          - entity: sensor.zoe_range
+          - entity: sensor.zoe_charging
+          - entity: sensor.zoe_charge_pwr
+          - entity: sensor.zoe_energy
+          - entity: sensor.zoe_bat_temp
+          - entity: sensor.zoe_12v_battery
+          - entity: sensor.zoe_active_dtcs
+          - entity: sensor.zoe_odometer
+          - entity: sensor.zoe_last_sync
+
+  - title: Consumption & Trips
+    path: consumption
+    icon: mdi:chart-line
+    cards:
+      - type: entities
+        title: Consumption Summary
+        entities:
+          - entity: sensor.zoe_avg_30d
+          - entity: sensor.zoe_trip_cons
+          - entity: sensor.zoe_last_trip
+          - entity: sensor.zoe_driven_mo
+          - entity: sensor.zoe_cons_mo
+          - entity: sensor.zoe_charged_mo
+      - type: markdown
+        title: Recent Trips
+        content: >
+          {% set trips = state_attr('sensor.zoe_trip_cons', 'trips') or [] %}
+          {% if trips | length > 0 %}
+          | Date | km | kWh | kWh/100km | km/h |
+          | --- | ---: | ---: | ---: | ---: |
+          {% for t in trips -%}
+          | {{ t.date }} | {{ t.distance_km }} | {{ t.energy_kwh }} | {{ t.consumption_kwh100 }} | {{ t.avg_speed_kmh }} |
+          {% endfor %}
+          {% else %}
+          No trips recorded yet.
+          {% endif %}
+      - type: markdown
+        title: Monthly Summary
+        content: >
+          {% set months = state_attr('sensor.zoe_charged_mo', 'months') or [] %}
+          {% if months | length > 0 %}
+          | Month | Trips | Distance (km) | Avg cons. | Charged (kWh) |
+          | --- | ---: | ---: | ---: | ---: |
+          {% for m in months -%}
+          | {{ m.month }} | {{ m.trip_count }} | {{ m.distance_km }} | {{ m.avg_consumption_kwh100 if m.avg_consumption_kwh100 is not none else '--' }} | {{ m.charged_kwh }} |
+          {% endfor %}
+          {% else %}
+          No monthly summaries available yet.
+          {% endif %}
+      - type: history-graph
+        title: Consumption (kWh/100 km) & Battery Temp
+        hours_to_show: 168
+        entities:
+          - entity: sensor.zoe_avg_30d
+          - entity: sensor.zoe_trip_cons
+          - entity: sensor.zoe_bat_temp
+
+  - title: Charging
+    path: charging
+    icon: mdi:ev-station
+    cards:
+      - type: entities
+        title: Current & Last Charge
+        entities:
+          - entity: sensor.zoe_charging
+          - entity: sensor.zoe_charge_pwr
+          - entity: sensor.zoe_last_charge
+          - entity: sensor.zoe_charged_mo
+          - entity: sensor.zoe_real_soc
+      - type: history-graph
+        title: Charging Power & SoC
+        hours_to_show: 48
+        entities:
+          - entity: sensor.zoe_charge_pwr
+          - entity: sensor.zoe_soc
+
+  - title: Battery Health & Cells
+    path: battery
+    icon: mdi:battery-heart-variant
+    cards:
+      - type: entities
+        title: Key Battery Metrics
+        entities:
+          - entity: sensor.zoe_soh
+          - entity: sensor.zoe_cell_delta
+          - entity: sensor.zoe_cell_min
+          - entity: sensor.zoe_cell_max
+          - entity: sensor.zoe_temp_min
+          - entity: sensor.zoe_temp_max
+      - type: history-graph
+        title: Long-Term SOH Trend (%)
+        hours_to_show: 720
+        entities:
+          - entity: sensor.zoe_soh
+          - entity: sensor.zoe_cell_delta
+      - type: iframe
+        title: Detailed Trips, Charging & 96-Cell Heatmap
+        url: http://<SERVER_IP>:8124
+        aspect_ratio: 100%

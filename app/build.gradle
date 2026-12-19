@@ -1,35 +1,58 @@
-apply plugin: 'com.android.application'
-apply plugin: 'com.google.gms.google-services'
-apply plugin: 'com.google.firebase.crashlytics'
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.kotlin.plugin.serialization'
+    id 'com.google.devtools.ksp'
+}
+
+def hasGoogleServices = file('google-services.json').exists()
+if (hasGoogleServices) {
+    apply plugin: 'com.google.gms.google-services'
+    apply plugin: 'com.google.firebase.crashlytics'
+}
+
+def releaseKeystore = file("$project.rootDir/keystores/CanZeKeyStore.jks")
 
 android {
+    namespace 'lu.fisch.canze'
+    compileSdk 34
+
     signingConfigs {
-        release {
-            storeFile file("$project.rootDir/keystores/CanZeKeyStore.jks")
-            storePassword 'canze4us!'
-            keyAlias = 'canze-upload'
-            keyPassword 'canze4us!'
+        if (releaseKeystore.exists()) {
+            release {
+                storeFile releaseKeystore
+                storePassword 'canze4us!'
+                keyAlias = 'canze-upload'
+                keyPassword 'canze4us!'
+            }
         }
     }
-    compileSdk 33
 
     defaultConfig {
         applicationId "lu.fisch.canze"
-        minSdkVersion 21
-        versionName '1.68beta2'
-        versionCode 102
+        minSdk 23
+        targetSdk 34
+        versionName '2.1.0'
+        versionCode 210
+        buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
+        buildConfigField "String", "BRANCH", "\"" + getGitRevParseInfo() + "\""
+        signingConfig releaseKeystore.exists() ? signingConfigs.release : signingConfigs.debug
+        vectorDrawables {
+            useSupportLibrary true
+        }
     }
+
     buildTypes {
         release {
-        //  minifyEnabled false
-        //  minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-        //debug {
-        //    minifyEnabled true
-        //    proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-        //}
+        debug {
+            minifyEnabled false
+        }
     }
+
     flavorDimensions "edition"
     productFlavors {
         playstore {
@@ -39,14 +62,33 @@ android {
             dimension "edition"
         }
     }
-    defaultConfig {
 
-        targetSdk 33
-        buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
-        buildConfigField "String", "BRANCH", "\"" + getGitRevParseInfo() + "\""
-        signingConfig signingConfigs.release
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
-    namespace 'lu.fisch.canze'
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
@@ -55,31 +97,72 @@ android {
 }
 
 def getGitRevParseInfo() {
-    def cmd = "git rev-parse --abbrev-ref HEAD"
-    def proc = cmd.execute()
-    proc.text.trim()
+    try {
+        def cmd = "git rev-parse --abbrev-ref HEAD"
+        def proc = cmd.execute()
+        def out = proc.text.trim()
+        return out ? out : "main"
+    } catch (Exception ignored) {
+        return "main"
+    }
 }
 
 dependencies {
-    // BoM for the Firebase platform
-    playstoreImplementation platform('com.google.firebase:firebase-bom:32.2.2')
-
-    // Dependencies for the desired Firebase products without specifying versions
-    playstoreImplementation 'com.google.firebase:firebase-analytics:21.3.0'
-    playstoreImplementation 'com.google.firebase:firebase-crashlytics:18.4.0'
+    // Firebase only for playstore when google-services.json is present
+    if (hasGoogleServices) {
+        playstoreImplementation platform('com.google.firebase:firebase-bom:32.2.2')
+        playstoreImplementation 'com.google.firebase:firebase-analytics-ktx'
+        playstoreImplementation 'com.google.firebase:firebase-crashlytics-ktx'
+    }
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+
+    // Legacy AndroidX required by existing Java core
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
-    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'me.drakeet.support:toastcompat:1.1.0'
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation 'androidx.preference:preference:1.2.1'
 
-    implementation 'com.google.firebase:firebase-crashlytics-ktx:18.4.0'
-    implementation 'com.google.firebase:firebase-analytics-ktx:21.3.0'
+    // Jetpack Compose + Material 3 (cached BOM 2024.10.01)
+    def composeBom = platform('androidx.compose:compose-bom:2024.10.01')
+    implementation composeBom
+    androidTestImplementation composeBom
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
 
-    //implementation 'com.firebase:firebase-client-android:2.5.0'
+    // Lifecycle, Activity & Navigation Compose
+    implementation 'androidx.activity:activity-compose:1.9.3'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.navigation:navigation-compose:2.8.4'
 
+    // Room (offline-first telemetry queue)
+    def roomVersion = '2.6.1'
+    implementation "androidx.room:room-runtime:$roomVersion"
+    implementation "androidx.room:room-ktx:$roomVersion"
+    ksp "androidx.room:room-compiler:$roomVersion"
 
+    // WorkManager (automatic Wi-Fi-only LAN sync)
+    implementation 'androidx.work:work-runtime-ktx:2.9.1'
+
+    // Networking & Serialization
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
+
+    // Encrypted storage for API keys
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+
+    // Unit testing
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
+    testImplementation 'org.json:json:20240303'
 }

@@ -1,0 +1,10 @@
+{
+  "domain": "zoe_panel",
+  "name": "Renault ZOE Historie",
+  "version": "1.0.0",
+  "documentation": "https://github.com/TommyUnreal/CanZE/blob/master/docs/HOME_ASSISTANT.md",
+  "dependencies": ["http", "frontend"],
+  "requirements": [],
+  "codeowners": [],
+  "iot_class": "local_polling"
+}

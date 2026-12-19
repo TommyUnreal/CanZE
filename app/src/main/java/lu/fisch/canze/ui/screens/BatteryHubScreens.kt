@@ -1,0 +1,267 @@
+package lu.fisch.canze.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import lu.fisch.canze.R
+import lu.fisch.canze.bridge.CanzeFieldBridge
+import lu.fisch.canze.bridge.ObserveCanFields
+import lu.fisch.canze.classes.Sid
+import lu.fisch.canze.ui.components.CanzeCard
+import lu.fisch.canze.ui.components.CanzeLineChart
+import lu.fisch.canze.ui.components.CellVoltageHeatmapGrid
+import lu.fisch.canze.ui.components.ChartSeries
+import lu.fisch.canze.ui.components.KeyValueRow
+import lu.fisch.canze.ui.components.LinearGaugeBar
+import lu.fisch.canze.ui.components.MetricTile
+import lu.fisch.canze.ui.components.ModuleTemperatureHeatmapGrid
+import lu.fisch.canze.ui.components.SectionHeader
+import lu.fisch.canze.ui.theme.CanzeTokens
+import java.util.Locale
+
+private val BATTERY_SUBTABS = listOf(
+    R.string.ui_bat_tab_overview,
+    R.string.ui_bat_tab_cells,
+    R.string.ui_bat_tab_temps,
+    R.string.ui_bat_tab_12v,
+    R.string.ui_bat_tab_leak
+)
+
+@Composable
+fun BatteryHubScreen(
+    onExplainMetric: (String) -> Unit,
+    onActiveScreenChanged: (String) -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BATTERY_SUBTABS.take(3).forEachIndexed { idx, labelRes ->
+                FilterChip(
+                    selected = selectedTab == idx,
+                    onClick = {
+                        selectedTab = idx
+                        onActiveScreenChanged(routeKeyForBatteryTab(idx))
+                    },
+                    label = { Text(stringResource(labelRes), maxLines = 1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BATTERY_SUBTABS.drop(3).forEachIndexed { offset, labelRes ->
+                val idx = offset + 3
+                FilterChip(
+                    selected = selectedTab == idx,
+                    onClick = {
+                        selectedTab = idx
+                        onActiveScreenChanged(routeKeyForBatteryTab(idx))
+                    },
+                    label = { Text(stringResource(labelRes), maxLines = 1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        when (selectedTab) {
+            0 -> BatteryOverviewContent(onExplainMetric)
+            1 -> CellVoltageHeatmapContent(onExplainMetric)
+            2 -> BatteryTempHeatmapContent(onExplainMetric)
+            3 -> Aux12VContent(onExplainMetric)
+            4 -> LeakCurrentsContent(onExplainMetric)
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+private fun routeKeyForBatteryTab(idx: Int): String = when (idx) {
+    0 -> "battery"
+    1 -> "cells"
+    2 -> "temps"
+    3 -> "aux12v"
+    else -> "leak"
+}
+
+@Composable
+private fun BatteryOverviewContent(onExplainMetric: (String) -> Unit) {
+    val fields = ObserveCanFields(
+        listOf(
+            Sid.SOH, Sid.SoC, Sid.RealSoC, Sid.AvailableEnergy,
+            Sid.TractionBatteryVoltage, Sid.TractionBatteryCurrent,
+            Sid.HvTemp, Sid.Aux12V, Sid.BatterySerial, Sid.HvKilometers
+        )
+    )
+    val colors = CanzeTokens.colors
+    val soh = fields[Sid.SOH]?.value ?: Double.NaN
+    val sohColor = when {
+        soh.isNaN() -> colors.textMuted
+        soh >= 85.0 -> colors.ok
+        soh >= 75.0 -> colors.warn
+        else -> colors.critical
+    }
+
+    CanzeCard(accentColor = sohColor, onClick = { onExplainMetric("soh") }) {
+        LinearGaugeBar(
+            label = stringResource(R.string.ui_bat_soh_upper),
+            valueText = if (!soh.isNaN()) String.format(Locale.US, "%.0f %%", soh) else "-- %",
+            fraction = if (!soh.isNaN()) (soh / 100.0).toFloat() else 0f,
+            barColor = sohColor
+        )
+        Spacer(Modifier.height(10.dp))
+        KeyValueRow(stringResource(R.string.ui_bat_usable_soc), "${fields[Sid.SoC]?.format(1) ?: "--"} %", onClick = { onExplainMetric("soc") })
+        KeyValueRow(stringResource(R.string.ui_bat_real_soc), "${fields[Sid.RealSoC]?.format(1) ?: "--"} %", onClick = { onExplainMetric("real_soc") })
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_chg_avail_energy), fields[Sid.AvailableEnergy]?.format(2) ?: "--", "kWh", Modifier.weight(1f), onClick = { onExplainMetric("avail_energy") })
+        MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), onClick = { onExplainMetric("hv_temp") })
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_bat_hv_voltage), fields[Sid.TractionBatteryVoltage]?.format(1) ?: "--", "V", Modifier.weight(1f), onClick = { onExplainMetric("hv_voltage") })
+        MetricTile(stringResource(R.string.ui_bat_hv_current), fields[Sid.TractionBatteryCurrent]?.format(1) ?: "--", "A", Modifier.weight(1f), onClick = { onExplainMetric("hv_current") })
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_bat_12v), fields[Sid.Aux12V]?.format(2) ?: "--", "V", Modifier.weight(1f), onClick = { onExplainMetric("aux_12v") })
+        MetricTile(stringResource(R.string.ui_chg_battery_odo), fields[Sid.HvKilometers]?.formatInt() ?: "--", "km", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun CellVoltageHeatmapContent(onExplainMetric: (String) -> Unit) {
+    val cellSids = remember {
+        (1..96).map { cell ->
+            if (cell <= 62) "${Sid.Preamble_CellVoltages1}${(cell - 1) * 16 + 16}"
+            else "${Sid.Preamble_CellVoltages2}${(cell - 63) * 16 + 16}"
+        }
+    }
+    ObserveCanFields(cellSids, intervalMs = 2000)
+    val cells = CanzeFieldBridge.getCellVoltages96()
+    val valid = cells.filter { it > 1.0 && it < 5.0 }
+    val minV = valid.minOrNull() ?: Double.NaN
+    val maxV = valid.maxOrNull() ?: Double.NaN
+    val deltaMv = if (!minV.isNaN() && !maxV.isNaN()) (maxV - minV) * 1000.0 else Double.NaN
+    val colors = CanzeTokens.colors
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_bat_min_cell), if (!minV.isNaN()) String.format(Locale.US, "%.3f", minV) else "--", "V", Modifier.weight(1f))
+        MetricTile(stringResource(R.string.ui_bat_max_cell), if (!maxV.isNaN()) String.format(Locale.US, "%.3f", maxV) else "--", "V", Modifier.weight(1f))
+        MetricTile(
+            stringResource(R.string.ui_bat_delta),
+            if (!deltaMv.isNaN()) String.format(Locale.US, "%.0f", deltaMv) else "--",
+            "mV",
+            Modifier.weight(1f),
+            accentColor = when {
+                deltaMv.isNaN() -> null
+                deltaMv > 50.0 -> colors.critical
+                deltaMv > 25.0 -> colors.warn
+                else -> colors.ok
+            },
+            onClick = { onExplainMetric("cell_delta") }
+        )
+    }
+
+    CanzeCard {
+        SectionHeader(stringResource(R.string.ui_bat_cell_map_header))
+        CellVoltageHeatmapGrid(cellVoltages = cells, columns = 8)
+    }
+}
+
+@Composable
+private fun BatteryTempHeatmapContent(onExplainMetric: (String) -> Unit) {
+    val tempSids = remember {
+        (0 until 12).map { idx -> "${Sid.Preamble_CompartmentTemperatures}${32 + idx * 24}" }
+    }
+    ObserveCanFields(tempSids + Sid.HvTemp, intervalMs = 2500)
+    val temps = CanzeFieldBridge.getModuleTemps12()
+
+    CanzeCard(onClick = { onExplainMetric("hv_temp") }) {
+        SectionHeader(stringResource(R.string.ui_bat_temp_map_header))
+        ModuleTemperatureHeatmapGrid(moduleTemps = temps, columns = 4)
+    }
+}
+
+@Composable
+private fun Aux12VContent(onExplainMetric: (String) -> Unit) {
+    val fields = ObserveCanFields(
+        listOf(Sid.Aux12V, Sid.Aux12A, Sid.DcLoad, Sid.AuxStatus, Sid.VehicleState, Sid.ChargingStatusDisplay)
+    )
+    val history by CanzeFieldBridge.history.collectAsState()
+    val colors = CanzeTokens.colors
+    val v12 = fields[Sid.Aux12V]?.value ?: Double.NaN
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(
+            stringResource(R.string.ui_bat_12v_voltage),
+            fields[Sid.Aux12V]?.format(2) ?: "--",
+            "V",
+            Modifier.weight(1f),
+            accentColor = when {
+                v12.isNaN() -> null
+                v12 < 12.0 -> colors.critical
+                v12 < 12.4 -> colors.warn
+                else -> colors.ok
+            },
+            onClick = { onExplainMetric("aux_12v") }
+        )
+        MetricTile(stringResource(R.string.ui_bat_12v_current), fields[Sid.Aux12A]?.format(1) ?: "--", "A", Modifier.weight(1f))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_bat_dcdc_load), fields[Sid.DcLoad]?.format(1) ?: "--", "%", Modifier.weight(1f))
+        MetricTile(stringResource(R.string.ui_bat_vehicle_state), fields[Sid.VehicleState]?.formatInt() ?: "--", "", Modifier.weight(1f))
+    }
+
+    CanzeLineChart(
+        title = stringResource(R.string.ui_bat_12v_chart),
+        series = listOf(ChartSeries("12V", history[Sid.Aux12V].orEmpty(), colors.ok, " V"))
+    )
+}
+
+@Composable
+private fun LeakCurrentsContent(onExplainMetric: (String) -> Unit) {
+    val fields = ObserveCanFields(
+        listOf(Sid.GroundResistance, Sid.CompletionStatus)
+    )
+    CanzeCard {
+        SectionHeader(stringResource(R.string.ui_bat_isolation_header))
+        KeyValueRow(
+            stringResource(R.string.ui_chg_ground_res),
+            "${fields[Sid.GroundResistance]?.format(1) ?: "--"} Ω",
+            onClick = { onExplainMetric("ground_res") }
+        )
+        HorizontalDivider(color = CanzeTokens.colors.borderSubtle)
+        KeyValueRow(stringResource(R.string.ui_bat_leak_status), fields[Sid.CompletionStatus]?.formatInt() ?: "--")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.ui_bat_leak_tip),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "serverUrl": "http://192.168.1.100:8124",
+  "apiKey": "REPLACE_WITH_GENERATED_KEY_IN_SECRETS_FOLDER",
+  "vin": "VF1AG000000000000",
+  "carModel": "ZOE_Q210",
+  "btDeviceName": "V-LINK",
+  "btDeviceAddress": "",
+  "wifiOnlySync": true,
+  "autoSyncEnabled": true,
+  "language": "en",
+  "darkMode": true
+}

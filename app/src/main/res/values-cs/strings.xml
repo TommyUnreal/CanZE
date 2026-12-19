@@ -1,0 +1,429 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="TypographyFractions,TypographyEllipsis">
+
+    <!-- App -->
+    <string name="app_name">CanZE</string>
+
+    <!-- Menus -->
+    <string name="action_settings">Nastavení</string>
+
+    <!-- Generic -->
+    <string name="default_Yes">Ano</string>
+    <string name="default_No">Ne</string>
+    <string name="default_Ok">OK</string>
+    <string name="default_NotOk">Chyba</string>
+    <string name="default_Cancel">Zrušit</string>
+    <string name="default_Reset">Resetovat</string>
+
+    <!-- Formats -->
+    <string name="format_NoView" formatted="false">Chybí view s id \'%s%s\'</string>
+
+    <!-- Units -->
+    <string name="unit_Nm">Nm</string>
+    <string name="unit_SpeedKm">\u0020km/h</string>
+    <string name="unit_SpeedMi">\u0020mi/h</string>
+    <string name="unit_ConsumptionKm">\u0020kWh/100km</string>
+    <string name="unit_ConsumptionMiAlt">\u0020mi/kWh</string>
+
+    <!-- Debug -->
+    <string name="label_debug">Debug\u0020</string>
+    <string name="default_debug">#Debug</string>
+
+    <!-- Mainactivity -->
+    <string name="toast_InitWidgets">Inicializace prvků…</string>
+    <string name="toast_BluetoothLost">Bluetooth spojení bylo ztraceno!</string>
+    <string name="prompt_Accept">Ano, rozumím!</string>
+    <string name="prompt_Decline">Zavřít</string>
+    <string name="toast_Reconnecting">Obnovuji Bluetooth spojení…</string>
+    <string name="toast_NotWhileDriving">Není dostupné během jízdy…</string>
+    <string name="toast_AdjustSettings">Nejprve upravte nastavení</string>
+
+    <!-- Fragments -->
+    <string name="menu_Main">Hlavní</string>
+    <string name="help_Main">Přepínejte mezi sekcemi Jízda, Nabíjení, Baterie, Diagnostika a Nástroje.</string>
+    <string name="menu_Technical">Technické</string>
+    <string name="menu_Experimental">Experimentální</string>
+    <string name="help_Experimental">Tyto nástroje jsou určeny pro pokročilé testování.</string>
+    <string name="menu_Custom">Vlastní</string>
+
+    <!-- All data -->
+    <string name="title_activity_alldata">Všechna data</string>
+    <string name="button_alldata">Všechna data</string>
+    <string name="button_AllData">Všechna data</string>
+
+    <!-- Auxiliary battery -->
+    <string name="title_activity_auxbatt">12V baterie</string>
+    <string name="button_AuxBatt">12V baterie</string>
+    <string name="label_auxbat">Napětí, stav vozu, stav nabíjení</string>
+    <string name="label_auxbatvolt">Napětí</string>
+    <string name="label_AuxStatus">Doporučení výměny</string>
+    <string name="label_vehiclestate">Stav vozu</string>
+    <string-array name="list_VehicleState">
+        <item>Uspano, vypnuto (0)</item>
+        <item>Probuzeno, vypnuto (1)</item>
+        <item>Zapalování zapnuto (2)</item>
+        <item>Startování (3)</item>
+        <item>Probuzeno, zapnuto (4)</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+    </string-array>
+    <string-array name="list_ChargingStatus2">
+        <item>Nenabíjí se (0)</item>
+        <item>Čeká – plánováno (1)</item>
+        <item>Ukončeno (2)</item>
+        <item>Nabíjení probíhá (3)</item>
+        <item>Chyba nabíjení (4)</item>
+        <item>Čeká (5)</item>
+        <item>Otevřená dvířka (6)</item>
+        <item>Nedostupné (7)</item>
+    </string-array>
+    <string-array name="list_AuxStatus">
+        <item>V pořádku</item>
+        <item>1</item>
+        <item>2</item>
+        <item>Brzy vyměnit</item>
+        <item>4</item>
+        <item>Vyměnit ihned</item>
+        <item>6</item>
+        <item>7</item>
+    </string-array>
+
+    <!-- Battery -->
+    <string name="title_activity_battery">Baterie</string>
+    <string name="button_Battery">Baterie</string>
+    <string name="graph_SOH">Zdraví baterie SOH (%)</string>
+    <string name="graph_RealIndicatedSoc">SoC reálné / uživatelské (%)</string>
+    <string name="graph_CellVoltages">Napětí článků (V)</string>
+    <string name="graph_ModuleTemperatures">Teploty modulů baterie (°C)</string>
+
+    <!-- BCB / Chameleon -->
+    <string name="header_GridParameters">Parametry sítě</string>
+    <string name="label_MainsCurrentType">Typ sítě</string>
+    <string-array name="list_MainsCurrentType">
+        <item>Není OK</item>
+        <item>AC 1-fázové</item>
+        <item>AC 3-fázové</item>
+        <item>DC</item>
+        <item>AC 2-fázové</item>
+    </string-array>
+    <string name="label_phaseCurrent">Fázový proud RMS 1/2/3 (A)</string>
+    <string name="label_PhaseVoltage">Fázové napětí 1/2/3 (V)</string>
+    <string name="label_InterPhaseVoltage">Mezifázové napětí 12/23/31 (V)</string>
+    <string name="label_MainsActivePowerConsumed">Činný příkon ze sítě (W)</string>
+    <string name="label_GroundResistanceOhm">Zemní odpor PE (Ω)</string>
+    <string name="label_CompletionStatus">Stav kontroly</string>
+    <string name="label_SupervisorState">Stav kontroleru nabíječky</string>
+
+    <!-- Braking -->
+    <string name="title_activity_braking">Brzdění a rekuperace</string>
+    <string name="button_Braking">Brzdění</string>
+    <string name="label_driver_torque_request">Požadovaný brzdný moment</string>
+    <string name="label_ElecBrakeWheelsTorqueApplied">Elektrická rekuperace</string>
+    <string name="label_diff_friction_torque">Třecí brzdy (ztráty)</string>
+    <string name="default_ZeroNm">0 Nm</string>
+    <string name="help_AllTorques">Všechny momenty jsou udávány jako souhrnný moment na kolech.</string>
+
+    <!-- Connection -->
+    <string name="message_CantConnect">Nelze se připojit. Je adaptér Vgate iCar BT3.0 spárován a nastaven?</string>
+
+    <!-- Charging -->
+    <string name="title_activity_charging">Nabíjení</string>
+    <string name="button_Charging">Nabíjení</string>
+    <string name="button_ChargingTech">Chameleon Tech</string>
+    <string name="header_Charging">Parametry nabíječky</string>
+    <string name="header_Battery">Parametry baterie</string>
+    <string name="header_DrivingCh">Jízda</string>
+    <string name="header_CompTemp">Teploty modulů a balancování</string>
+    <string name="label_max_charge">Max nabíjení / rekuperace (kW)</string>
+    <string name="label_max_pilot">Pilotní proud nabíjení (A)</string>
+    <string name="label_Phases">Fáze</string>
+    <string name="label_UserSOC">Uživatelské SoC (%)</string>
+    <string name="label_RealSOC">Reálné SoC (%)</string>
+    <string name="label_HvTemp">Průměrná teplota baterie (°C)</string>
+    <string name="label_SOH">Zdraví baterie SOH (%)</string>
+    <string name="label_TTF">Čas do plna (min)</string>
+    <string name="label_ETF">Energie do plna (kWh)</string>
+    <string name="label_DISTA">Dostupný dojezd</string>
+    <string name="label_Volt">Napětí HV baterie (V)</string>
+    <string name="label_Amps">Proud HV baterie (A)</string>
+    <string name="label_DcPwr">DC výkon (kW)</string>
+    <string name="label_AvChPwr">Dostupný nabíjecí výkon (kW)</string>
+    <string name="label_AvEner">Dostupná energie (kWh)</string>
+    <string name="label_12V">Napětí 12V baterie (V)</string>
+    <string name="label_12A">Proud 12V baterie (A)</string>
+    <string name="label_DcLoad">Zatížení DC-DC (%)</string>
+    <string name="label_HKM">Odometr baterie</string>
+    <string name="label_ChaStatus">Stav nabíjení</string>
+    <string name="label_Plug">Stav konektoru</string>
+    <string-array name="list_ChargingStatus">
+        <item>Nenabíjí se</item>
+        <item>Čeká (plánováno)</item>
+        <item>Ukončeno</item>
+        <item>Nabíjí se</item>
+        <item>Chyba</item>
+        <item>Čeká</item>
+        <item>Otevřená dvířka</item>
+        <item>Nedostupné</item>
+    </string-array>
+    <string-array name="list_PlugStatus">
+        <item>Odpojeno</item>
+        <item>Připojeno</item>
+    </string-array>
+
+    <!-- Charging graph -->
+    <string name="title_activity_charging_graph">Nabíjecí grafy</string>
+    <string name="button_ChargingGraphs">Nabíjecí grafy</string>
+    <string name="graph_PilotPower">Pilotní proud (A), nabíjecí výkon (kW)</string>
+    <string name="graph_MaxRealChPwr">Max příkon baterie (kW) / DC nabíjení (kW)</string>
+    <string name="graph_EnergyTemperature">Dostupná energie (kWh), teplota (°C)</string>
+
+    <!-- Charging history -->
+    <string name="title_activity_charging_history">Historie nabíjení</string>
+    <string name="button_chargingHistory">Historie nabíjení</string>
+    <string name="header_ChargingHistory">Posledních 10 relací</string>
+    <string name="label_distance">Odometr</string>
+    <string name="label_EndOfChargeStatus">Konec</string>
+    <string name="label_TypeOfCharge">Typ</string>
+    <string name="label_EndSoc">SoC</string>
+    <string name="label_EndBatteryTemp">Teplota</string>
+    <string name="label_HistDuration">Délka</string>
+    <string-array name="list_ChargingHistEnd">
+        <item>Plné</item>
+        <item>Odpojeno</item>
+        <item>Přerušeno</item>
+        <item>Chyba</item>
+        <item>Plán</item>
+        <item>Chyba 1</item>
+        <item>Chyba 2</item>
+        <item>Chyba 3</item>
+        <item>Chyba 4</item>
+        <item>Chyba 5</item>
+        <item>Chyba 6</item>
+    </string-array>
+    <string-array name="list_ChargingHistTyp">
+        <item>Pomalé</item>
+        <item>Rychlé</item>
+        <item>Pokles</item>
+        <item>Neznámé</item>
+        <item>Plán</item>
+    </string-array>
+    <string name="header_ChargeSummary">Souhrn nabíjení</string>
+    <string name="label_TotKwh">Celková spotřeba z baterie (kWh)</string>
+    <string name="label_TotKwhRegen">Celková rekuperace (kWh)</string>
+    <string name="label_CountFull">Plná nabití (#)</string>
+    <string name="label_CountPartial">Částečná nabití (#)</string>
+
+    <!-- Climate -->
+    <string name="title_activity_clima_tech">Klimatizace</string>
+    <string name="button_Climate">Klimatizace</string>
+    <string name="label_ThermalComfortPower">Příkon tepelného komfortu (W)</string>
+    <string name="label_ClimaLoopMode">Režim okruhu klimatizace</string>
+    <string name="label_HVBatConditioningMode">Kondicionování HV baterie</string>
+    <string name="label_Temperatures">Teploty (°C)</string>
+    <string name="label_HVEvaporationTemp">Teplota výparníku (°C)</string>
+    <string name="label_ACPressure">Tlak chladiva (bar)</string>
+    <string name="label_HVCoolingState">Stav chlazení HV baterie</string>
+    <string name="label_EngineFanSpeed">Otáčky ventilátoru (%)</string>
+    <string name="label_ClimateBatteryInteraction">Interakce klimatizace a baterie</string>
+    <string-array name="list_CoolingStatus">
+        <item>Ne</item>
+        <item>Pouze chlazení</item>
+        <item>Sdružené chlazení</item>
+        <item>Nedostupné</item>
+    </string-array>
+    <string-array name="list_ClimateStatus">
+        <item>Nedostupné</item>
+        <item>Klimatizace (AC)</item>
+        <item>Odmrazování AC</item>
+        <item> </item>
+        <item>Tepelné čerpadlo</item>
+        <item> </item>
+        <item>Odmlžování</item>
+        <item>Nečinná</item>
+    </string-array>
+    <string name="label_PtcRelay1">PTC relé 1</string>
+    <string name="label_PtcRelay2">PTC relé 2</string>
+    <string name="label_PtcRelay3">PTC relé 3</string>
+    <string-array name="list_PtcRelay">
+        <item>Zapnuto</item>
+        <item>Vypnuto</item>
+    </string-array>
+
+    <!-- Consumption -->
+    <string name="title_activity_consumption">Spotřeba</string>
+    <string name="button_Consumption">Spotřeba</string>
+    <string name="label_WheelTorque">Moment na kolech</string>
+    <string name="label_InstantConsumption">Okamžitá spotřeba</string>
+    <string name="label_kWh100km">kWh/100km</string>
+    <string name="graph_PowerSoc">Výkon (kW), SoC (%)</string>
+    <string name="graph_SpeedConsumption">Rychlost (km/h), spotřeba (kWh/100km)</string>
+
+    <!-- Dash -->
+    <string name="title_activity_dash">Cockpit</string>
+    <string name="button_Dash">Cockpit</string>
+
+    <!-- Driving -->
+    <string name="title_activity_driving">Jízda</string>
+    <string name="button_Driving">Jízda</string>
+    <string name="label_pedal">Poloha pedálu</string>
+    <string name="label_wheel_torque">Moment na kolech</string>
+    <string name="label_DistToDest">Vzdálenost do cíle</string>
+    <string name="label_DistAvailAtDest">Dojezd v cíli</string>
+    <string name="label_TripConsumption">Spotřeba jízdy</string>
+    <string name="label_TripDistance">Ujetá vzdálenost</string>
+    <string name="label_TripEnergy">Energie jízdy (kWh)</string>
+    <string name="button_Double">Dvojnásobek</string>
+    <string name="prompt_Distance">ZBÝVAJÍCÍ VZDÁLENOST</string>
+    <string name="prompt_SetDistance">Zadejte vzdálenost do cíle. Aplikace odhadne zbývající dojezd po příjezdu.</string>
+
+    <!-- DTC -->
+    <string name="title_activity_dtc">Diagnostické kódy (DTC)</string>
+    <string name="button_DtcReadout">Chybové kódy DTC</string>
+    <string name="button_QueryDTCs">Načíst</string>
+    <string name="button_ClearDTCs">Smazat</string>
+    <string name="help_DTC">Pro povolení mazání DTC kódů u ZOE:\n\n1. Vložte kartu\n2. Zařaďte D\n3. Držte tlačítko Start cca 5 sekund, dokud se nezobrazí \'Vyjměte kartu\'\n4. Zařaďte P</string>
+    <string name="message_PollerStopping">\n\nČekám na zastavení čtení CAN dat…\n</string>
+    <string name="message_NoConnection">\nŽádné spojení. Ujistěte se, že je adaptér Vgate iCar BT3.0 spárován a připojen.\n</string>
+    <string name="message_NoEcuDefinition">\nPro tuto řídicí jednotku chybí definice. Zobrazí se pouze kódy.\n</string>
+    <string name="message_SendingInit">\nOdesílám inicializaci…\n</string>
+    <string name="message_InitFailed">\nInicializace selhala\n</string>
+    <string name="message_StartTestSession">\nSpouštím diagnostickou relaci</string>
+    <string name="message_NoTestSessionField">Pole pro spuštění relace neexistuje\n</string>
+    <string name="message_UnexpectedResult">Neočekávaná odpověď:[</string>
+    <string name="message_GetDtcs">\nČtu chybové kódy DTC:[</string>
+    <string name="message_NoGetDtcsField">Pole pro čtení DTC neexistuje\n</string>
+    <string name="message_NoActiveDtcs">\nŽádné aktivní chybové kódy DTC\n</string>
+    <string name="message_clear">"Smazat "</string>
+    <string name="message_NoClearDtcField">Pole pro mazání DTC neexistuje\n</string>
+    <string name="message_MessageNull">Prázdná odpověď. Je vůz zapnutý?\n</string>
+    <string name="message_ClearSuccessful">Mazání proběhlo, načtěte prosím DTC znovu.\n</string>
+    <string name="message_DumpDone">Hotovo. Soubor uložen.</string>
+
+    <!-- ELM327 -->
+    <string name="title_activity_elm_test">Test adaptéru ELM327</string>
+    <string name="button_ElmTesting">Test ELM327</string>
+    <string name="message_Ready">\nPřipraveno</string>
+    <string name="message_ResultEmpty">Prázdný výsledek. Adaptér pravděpodobně není kompatibilní.\n</string>
+    <string name="message_DevicePassed">\nAdaptér prošel všemi testy a měl by se ZOE fungovat správně.\n</string>
+    <string name="message_HardResetFailed">Tvrdý reset selhal, restartuji Bluetooth…</string>
+    <string name="message_ELM13Ready">ELM připraven (v1.3)</string>
+    <string name="message_ELM14Ready">ELM připraven (v1.4)</string>
+    <string name="message_ELMReady">ELM327 připraven</string>
+    <string name="message_ELM20Ready">ELM připraven (v2.x — může mít potíže s ISO-TP)</string>
+    <string name="message_ELMUnknown">ELM připraven (neznámá verze)</string>
+
+    <!-- Firmware -->
+    <string name="title_activity_firmware">Firmware ECU</string>
+    <string name="button_Firmware">Firmware</string>
+    <string name="button_WriteCsv">Exportovat vše do CSV</string>
+
+    <!-- Heatmaps -->
+    <string name="title_activity_heatmap_bat">Heatmapa teplot</string>
+    <string name="button_HeatmapTemperature">Teploty modulů</string>
+    <string name="title_activity_heatmap_cellvoltage">Heatmapa článků</string>
+    <string name="button_HeatmapVoltage">Napětí článků</string>
+    <string name="label_CellVoltageTop">Nejvyšší článek (V)</string>
+    <string name="label_CellVoltageBottom">Nejnižší článek (V)</string>
+    <string name="label_CellVoltageDelta">Rozdíl článků (mV)</string>
+
+    <!-- Leak currents -->
+    <string name="title_activity_leakCurrents">Svodové proudy</string>
+    <string name="button_LeakCurrents">Svodové proudy</string>
+    <string name="label_LeakCurrentDc">Svodový proud DC (mA)</string>
+    <string name="label_LeakCurrentLf">Svodový proud LF 50 Hz (mA)</string>
+    <string name="label_LeakCurrentHf">Svodový proud HF 10 kHz (mA)</string>
+    <string name="label_LeakCurrentEhf">Svodový proud EHF harmonické (mA)</string>
+
+    <!-- Prediction -->
+    <string name="title_activity_prediction">Predikce nabíjení</string>
+    <string name="button_ChargingPrediction">Predikce nabíjení</string>
+    <string name="label_StateAtThisMoment">Aktuální stav</string>
+    <string name="label_BatteryTemperature">Teplota baterie</string>
+    <string name="label_ACPower">AC výkon</string>
+    <string name="label_StateOfCharge">Stav nabití SoC (%)</string>
+    <string name="label_ChargingPrediction">Odhad nabíjení</string>
+    <string name="label_Duration">Délka (hh:mm)</string>
+    <string name="label_Soc">SoC</string>
+    <string name="label_Range">Dojezd</string>
+    <string name="label_DcPower">DC výkon</string>
+
+    <!-- Range -->
+    <string name="title_activity_range">Dojezd</string>
+    <string name="button_Range">Dojezd</string>
+    <string name="label_RangeRemaining">Odhad vozu:</string>
+    <string name="label_RangeRemainingCanZE">Odhad CanZE:</string>
+    <string name="label_EstimatedDrivingStyleLoss">Odhad ztrát stylem jízdy:</string>
+    <string name="graph_DistanceEnergy">Dojezd (km), dostupná energie (kWh)</string>
+
+    <!-- Research -->
+    <string name="title_activity_research">Výzkum</string>
+    <string name="button_Research">Výzkum</string>
+
+    <!-- Settings -->
+    <string name="title_activity_settings">Nastavení</string>
+    <string name="build">Build:</string>
+    <string name="version">Verze:</string>
+    <string name="label_RemoteDevice">Bluetooth zařízení</string>
+    <string name="label_DeviceAddress">MAC adresa adaptéru</string>
+    <string name="label_DeviceType">Typ adaptéru</string>
+    <string name="label_Car">Vůz</string>
+    <string name="label_Options">Volby</string>
+    <string name="label_SafeDrivingMode">Bezpečný režim za jízdy</string>
+    <string name="label_BluetoothBackgroundMode">Bluetooth na pozadí</string>
+    <string name="label_Miles">Míle</string>
+    <string name="label_Darkmode">Tmavý režim</string>
+    <string name="label_AltFields">Použít ISO-TP pole</string>
+    <string name="label_SdCardLogging">Logování na úložiště</string>
+    <string name="label_Actions">Akce</string>
+    <string name="label_ClearCachedData">Vymazat mezipaměť</string>
+    <string name="toast_CacheCleared">Mezipaměť byla vymazána…</string>
+    <string name="toast_NoBluetooth">Toto zařízení nemá Bluetooth adaptér.</string>
+    <string name="label_Settings_Device">Zařízení</string>
+    <string name="label_CarModel">Model</string>
+    <string name="label_DistanceUnit">Jednotky vzdálenosti</string>
+    <string name="label_Kilometers">Kilometry</string>
+    <string name="label_Security">Bezpečnost</string>
+    <string name="label_Display">Vzhled</string>
+    <string name="label_Logging">Logování</string>
+    <string name="label_Theme">Motiv</string>
+    <string name="label_ThemeFollowSystem">Podle systému</string>
+    <string name="label_ThemeDark">Tmavý (OEM)</string>
+    <string name="label_ThemeLight">Světlý (slunce)</string>
+    <string name="label_Info">Informace</string>
+
+    <!-- SettingsCustom -->
+    <string name="title_activity_settingscustom">Vlastní obrazovka</string>
+
+    <!-- Speed control -->
+    <string name="title_activity_speedcontrol">Průměrná rychlost</string>
+    <string name="button_speedcontrol">Prům. rychlost</string>
+    <string name="label_averageSpeed">Průměrná rychlost</string>
+    <string name="label_TapToStart">Klepněte pro spuštění nebo reset</string>
+    <string name="message_gotfirst">První bod uložen…</string>
+    <string name="message_gotsecond">Druhý bod uložen…</string>
+    <string name="message_waitsecond">Čekám na druhý bod…</string>
+
+    <!-- Tires -->
+    <string name="title_activity_tires">Pneumatiky (TPMS)</string>
+    <string name="button_Tires">Pneumatiky</string>
+    <string name="help_PressuresMbar">Tlaky v mbar. Hodnoty se aktualizují během jízdy.</string>
+    <string name="label_TireFL">Přední levá</string>
+    <string name="label_TireFR">Přední pravá</string>
+    <string name="label_TireRL">Zadní levá</string>
+    <string name="label_TireRR">Zadní pravá</string>
+    <string name="button_Tires_write">Zapsat</string>
+    <string name="button_Tires_read">Načíst</string>
+    <string-array name="list_TireStatus">
+        <item>OK</item>
+        <item>Bez dat</item>
+        <item>Přehuštěno</item>
+        <item>-</item>
+        <item>Defekt</item>
+        <item>Defekt</item>
+        <item>Podhuštěno</item>
+        <item>-</item>
+    </string-array>
+
+    <!-- Widgets -->
+    <string name="title_activity_widget">Vlastní panely</string>
+</resources>

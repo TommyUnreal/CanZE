@@ -1,0 +1,48 @@
+services:
+  zoe-mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: zoe-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    environment:
+      - MQTT_USER=${MQTT_USER:-zoe}
+      - MQTT_PASS=${MQTT_PASS:?MQTT_PASS must be set in .env}
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/entrypoint.sh:/entrypoint.sh:ro
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -t '$$SYS/broker/uptime' -C 1 -W 3 -u \"$$MQTT_USER\" -P \"$$MQTT_PASS\" >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  zoe-telemetry:
+    build: .
+    container_name: zoe-telemetry
+    restart: unless-stopped
+    depends_on:
+      zoe-mosquitto:
+        condition: service_healthy
+    ports:
+      - "8124:8124"
+    environment:
+      - ZOE_API_KEY=${ZOE_API_KEY:?ZOE_API_KEY must be set in .env}
+      - ZOE_VIN=${ZOE_VIN:-VF1AG000000000000}
+      - ZOE_DB_PATH=/data/zoe.db
+      - MQTT_HOST=zoe-mosquitto
+      - MQTT_PORT=1883
+      - MQTT_USER=${MQTT_USER:-zoe}
+      - MQTT_PASS=${MQTT_PASS:?MQTT_PASS must be set in .env}
+      - MQTT_ENABLED=true
+      - ZOE_DEFAULT_LANG=${ZOE_DEFAULT_LANG:-en}
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8124/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

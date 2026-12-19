@@ -456,6 +456,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
     }
 
     private void updateActionBar() {
+        if (viewPager == null || actionBar == null) return;
         switch (viewPager.getCurrentItem()) {
             case 0:
                 actionBar.setIcon(R.mipmap.ic_launcher);
@@ -610,27 +611,10 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
         //MainActivity.context = getApplicationContext();
 
-        getWindow().requestFeature(Window.FEATURE_ACTION_BAR);
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        // navigation bar
-        AppSectionsPagerAdapter appSectionsPagerAdapter = new AppSectionsPagerAdapter(getSupportFragmentManager());
         actionBar = getSupportActionBar();
-        if (actionBar != null)
-            actionBar.setDisplayOptions(ActionBar.DISPLAY_SHOW_HOME | ActionBar.DISPLAY_SHOW_TITLE);
-        //actionBar.setNavigationMode(ActionBar.NAVIGATION_MODE_TABS);
-        viewPager = findViewById(R.id.main);
-        viewPager.setAdapter(appSectionsPagerAdapter);
-        // viewPager.setOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
-        viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
-            @Override
-            public void onPageSelected(int position) {
-                //actionBar.setSelectedNavigationItem(position);
-                updateActionBar();
-            }
-        });
-        updateActionBar();
+        if (actionBar != null) actionBar.hide();
+        lu.fisch.canze.ui.CanzeComposeHost.attach(this);
 
         /*
         int permission;
@@ -850,7 +834,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
         }
         if (startAnotherFragmentIndex >= 0) {
             // switch to the proper fragment
-            viewPager.setCurrentItem(startAnotherFragmentIndex);
+            if (viewPager != null) viewPager.setCurrentItem(startAnotherFragmentIndex);
             // ensure it won't happen again i.e. after Settings or dark mode change
             // note that putting this code in onCreate is not the best idea as i.e. the fields have
             // not been read in yet
@@ -1093,12 +1077,14 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
                 // display the spinner
                 runOnUiThread(() -> {
                     ProgressBar pb = null;
-                    if (viewPager.getCurrentItem() == 0) {
-                        pb = findViewById(R.id.progressBar_cyclic0);
-                    } else if (viewPager.getCurrentItem() == 1) {
-                        pb = findViewById(R.id.progressBar_cyclic1);
-                    } else if (viewPager.getCurrentItem() == 2) {
-                        pb = findViewById(R.id.progressBar_cyclic2);
+                    if (viewPager != null) {
+                        if (viewPager.getCurrentItem() == 0) {
+                            pb = findViewById(R.id.progressBar_cyclic0);
+                        } else if (viewPager.getCurrentItem() == 1) {
+                            pb = findViewById(R.id.progressBar_cyclic1);
+                        } else if (viewPager.getCurrentItem() == 2) {
+                            pb = findViewById(R.id.progressBar_cyclic2);
+                        }
                     }
                     if (pb != null) pb.setVisibility(View.VISIBLE);
                 });
@@ -1132,15 +1118,15 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
             // see AppSectionsPagerAdapter for the right sequence
         } else if (id == R.id.action_main) {
-            viewPager.setCurrentItem(0, true);
+            if (viewPager != null) viewPager.setCurrentItem(0, true);
             updateActionBar();
 
         } else if (id == R.id.action_technical) {
-            viewPager.setCurrentItem(1, true);
+            if (viewPager != null) viewPager.setCurrentItem(1, true);
             updateActionBar();
 
         } else if (id == R.id.action_experimental) {
-            viewPager.setCurrentItem(2, true);
+            if (viewPager != null) viewPager.setCurrentItem(2, true);
             updateActionBar();
 
         } else if (id == R.id.action_crash) {
@@ -1157,7 +1143,7 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
             btnPositive.setLayoutParams(layoutParams); // apply it
 
         } else if (id == R.id.action_custom) {
-            viewPager.setCurrentItem(3, true);
+            if (viewPager != null) viewPager.setCurrentItem(3, true);
             updateActionBar();
         }
 

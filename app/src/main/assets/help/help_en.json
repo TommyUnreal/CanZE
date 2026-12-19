@@ -1,0 +1,218 @@
+{
+  "screens": {
+    "driving": {
+      "title": "Driving",
+      "summary": "Real-time driving overview: state of charge (SoC), estimated range, live power and regeneration, speed, and average consumption.",
+      "normalRange": "Typical ZOE Q210 consumption: 12–16 kWh/100 km in summer, 18–24 kWh/100 km in winter.",
+      "tip": "Tap any metric card for a plain-language explanation."
+    },
+    "cockpit": {
+      "title": "Cockpit (Dash)",
+      "summary": "Clean instrument cluster view optimized for quick glances in a landscape dashboard mount.",
+      "tip": "Rotate your phone to landscape for larger numerals and side navigation rail."
+    },
+    "consumption": {
+      "title": "Consumption",
+      "summary": "Instant and average energy consumption, live drivetrain power, and a real-time consumption chart versus speed.",
+      "normalRange": "Steady 90 km/h: ~14–16 kWh/100 km. Highway 110 km/h: ~20–24 kWh/100 km."
+    },
+    "range": {
+      "title": "Range",
+      "summary": "Compares the car's dashboard range estimate with CanZE's own calculation based on available battery energy (kWh) and driving style.",
+      "normalRange": "ZOE Q210 (22 kWh): realistically 110–150 km in summer, 80–110 km in winter."
+    },
+    "braking": {
+      "title": "Braking & Regeneration",
+      "summary": "Shows how much braking torque is captured by the electric motor (regen back into the battery) versus lost in friction brakes.",
+      "tip": "Smooth, anticipatory braking keeps most deceleration inside the green regeneration zone."
+    },
+    "speedcontrol": {
+      "title": "Average Speed",
+      "summary": "Measures exact average speed between two points (useful for average-speed zones or efficiency testing).",
+      "tip": "Tap the button to start or reset the measurement."
+    },
+    "charging": {
+      "title": "Charging",
+      "summary": "Full overview of the active session on the Chameleon onboard charger (43 kW AC on ZOE Q210): charging power, pilot current, phases, time to full, and plug state.",
+      "normalRange": "Wallbox 11 kW (3×16 A), 22 kW (3×32 A), or fast AC 43 kW."
+    },
+    "charging_prediction": {
+      "title": "Charging Prediction",
+      "summary": "Estimates remaining time to selected charge targets (e.g. 80% and 100%) based on battery temperature and available AC power.",
+      "tip": "In winter below 5 °C, the battery limits maximum charging power."
+    },
+    "charging_graph": {
+      "title": "Charging Graphs",
+      "summary": "Live curves for charging power, maximum allowed battery power, pilot current, and battery temperature over time."
+    },
+    "charging_history": {
+      "title": "Charging History",
+      "summary": "The last 10 charging sessions stored directly inside the EVC ECU plus totals for consumed and regenerated energy."
+    },
+    "charging_tech": {
+      "title": "Chameleon Tech (BCB/OBC)",
+      "summary": "Low-level grid measurements: voltages and currents for all 3 phases, earth resistance (PE), and Chameleon charger controller status.",
+      "normalRange": "Phase voltage 215–245 V; earth resistance ideally below 100 Ω.",
+      "tip": "When a ZOE refuses to charge, poor grounding or high leakage current is the most common cause."
+    },
+    "battery": {
+      "title": "Battery & SOH",
+      "summary": "Traction battery state of health (SOH), difference between usable and real SoC, available energy (kWh), pack voltage, and temperature.",
+      "normalRange": "SOH for older ZOE Q210: 75–95% is typical; below 75% indicates noticeable capacity loss."
+    },
+    "cells": {
+      "title": "96-Cell Heatmap",
+      "summary": "Individual voltage for each of the 96 series-connected traction battery cells, helping spot weak or imbalanced cells immediately.",
+      "normalRange": "Delta (Δ) between highest and lowest cell under 20 mV is excellent; keep an eye on values above 50 mV."
+    },
+    "temps": {
+      "title": "12-Module Temperatures",
+      "summary": "Displays temperatures of all 12 thermal zones inside the traction battery pack.",
+      "normalRange": "Ideal 15–30 °C. Above 38 °C the BMS reduces charging power."
+    },
+    "aux12v": {
+      "title": "12V Auxiliary Battery",
+      "summary": "Tracks 12V battery voltage, current, and DC-DC converter load. A weak 12V battery is the #1 cause of random fault messages on Renault ZOE.",
+      "normalRange": "At rest 12.4–12.8 V; ignition on (DC-DC charging) 13.5–14.5 V.",
+      "tip": "If resting voltage drops below 12.0 V, replace the 12V battery preventively."
+    },
+    "leak": {
+      "title": "Leakage Currents",
+      "summary": "Monitors DC and AC (LF/HF/EHF) earth leakage currents during charging.",
+      "tip": "High leakage currents interrupt charging or trip RCD breakers."
+    },
+    "dtc": {
+      "title": "DTC Diagnostics",
+      "summary": "Reads and clears diagnostic trouble codes (DTCs) from ZOE Q210 ECUs with plain-language explanations, severity, 'Can I drive?' guidance, and recommended steps.",
+      "tip": "Safe all-ECU scanning automatically skips AIRBAG and ESC. The offline dictionary can also be searched without connecting to the car."
+    },
+    "tires": {
+      "title": "Tires (TPMS)",
+      "summary": "Tire pressures in bar/mbar and TPMS valve status for all 4 wheels.",
+      "normalRange": "Recommended pressure for ZOE Q210 is typically ~2.4–2.6 bar (updates while driving)."
+    },
+    "climate": {
+      "title": "Climate & Heat Pump",
+      "summary": "Heating/cooling power draw, heat pump mode, refrigerant pressure, evaporator temperature, and PTC relay status."
+    },
+    "firmware": {
+      "title": "ECU Firmware",
+      "summary": "List of vehicle ECUs and their software/firmware identifiers and versions."
+    },
+    "alldata": {
+      "title": "All CAN Data",
+      "summary": "Raw live list of decoded fields from the selected ECU — useful for advanced diagnostics."
+    },
+    "cansee": {
+      "title": "CanSee",
+      "summary": "Connection and traffic monitor for CanSee network/Wi-Fi CAN gateways."
+    },
+    "elmtest": {
+      "title": "ELM327 Adapter Test",
+      "summary": "Verifies whether your Vgate iCar BT3.0 adapter properly supports the ISO-TP and free-frame commands required by Renault ZOE."
+    },
+    "fieldtest": {
+      "title": "Field Test",
+      "summary": "Developer screen for testing the response of individual CAN bus fields."
+    },
+    "logging": {
+      "title": "Logging",
+      "summary": "Local CAN data logging settings and status of the offline telemetry queue for your home server."
+    },
+    "research": {
+      "title": "Research",
+      "summary": "Experimental screen for monitoring non-standard or test parameters."
+    },
+    "widgets": {
+      "title": "Custom Panels",
+      "summary": "Quick overview of selected metrics from multiple sections on one screen."
+    },
+    "legacytest": {
+      "title": "Other Model Tests",
+      "summary": "Legacy diagnostic shortcuts inherited from upstream CanZE for Twizy and Twingo III (not needed for ZOE Q210)."
+    },
+    "settings": {
+      "title": "Settings & Sync",
+      "summary": "Configure the Vgate iCar BT3.0 Bluetooth adapter, vehicle profile (ZOE Q210), EN/CS language, dark/light theme, automatic Wi-Fi sync to your home server (zoe-telemetry), and config import."
+    }
+  },
+  "metrics": {
+    "soc": {
+      "title": "Usable SoC (State of Charge)",
+      "summary": "Battery charge percentage displayed on the dashboard. Renault keeps upper and lower safety buffers.",
+      "normalRange": "0–100%"
+    },
+    "real_soc": {
+      "title": "Real SoC (Physical State of Charge)",
+      "summary": "Actual physical charge level of the battery cells without BMS buffers.",
+      "normalRange": "On a full ZOE Q210 typically ~96–99%; when empty ~4–7%."
+    },
+    "soh": {
+      "title": "SOH (State of Health)",
+      "summary": "Percentage of original capacity the traction battery retains compared to new.",
+      "normalRange": "85–100% excellent • 75–85% good • below 75% noticeable degradation.",
+      "tip": "SOH can fluctuate slightly with ambient temperature and cell balancing."
+    },
+    "range": {
+      "title": "Estimated Range",
+      "summary": "Distance the car estimates it can travel based on the last ~200 km of driving style and remaining energy.",
+      "normalRange": "ZOE Q210 (22 kWh): 80–150 km depending on season."
+    },
+    "power": {
+      "title": "Drive / Regen Power (kW)",
+      "summary": "Positive values mean energy drawn from the battery (acceleration); negative values mean regeneration (charging while braking).",
+      "normalRange": "ZOE Q210 max power ~65 kW; max regeneration ~-30 kW."
+    },
+    "consumption": {
+      "title": "Average Consumption (kWh/100 km)",
+      "summary": "Kilowatt-hours of energy consumed per 100 kilometers driven.",
+      "normalRange": "Summer: 12–16 kWh/100 km • Winter: 18–24 kWh/100 km."
+    },
+    "hv_temp": {
+      "title": "Traction Battery Temperature",
+      "summary": "Average temperature inside the high-voltage battery pack.",
+      "normalRange": "Optimal 15–30 °C. Below 5 °C both range and charging speed drop."
+    },
+    "hv_voltage": {
+      "title": "Traction Battery Voltage (V)",
+      "summary": "Total DC voltage across all 96 series-connected cells.",
+      "normalRange": "Approx. 330 V (empty) to 398 V (full)."
+    },
+    "hv_current": {
+      "title": "Traction Battery Current (A)",
+      "summary": "Instantaneous current flowing out of the battery (driving) or into it (charging/regen)."
+    },
+    "avail_energy": {
+      "title": "Available Energy (kWh)",
+      "summary": "Energy currently available in the battery for the next trip.",
+      "normalRange": "A new Q210 offers ~22 kWh usable (older packs typically 17–20 kWh at 100%)."
+    },
+    "aux_12v": {
+      "title": "12V Battery Voltage",
+      "summary": "Powers all ECUs, lights, and the charging port lock.",
+      "normalRange": "12.4–12.8 V at rest; 13.5–14.5 V when the car is active.",
+      "tip": "A weak 12V battery triggers false EVC/PEB faults and can prevent startup."
+    },
+    "cell_delta": {
+      "title": "Cell Voltage Delta (Δ mV)",
+      "summary": "Difference between the highest and lowest voltage across all 96 battery cells.",
+      "normalRange": "Under 20 mV excellent • 20–50 mV normal aging • above 50 mV check recommended.",
+      "tip": "For the most reliable reading, check Δ after charging to 100% and resting briefly."
+    },
+    "charging_power": {
+      "title": "Charging Power (kW)",
+      "summary": "Current rate at which energy is being stored into the traction battery.",
+      "normalRange": "The ZOE Q210 Chameleon charger supports AC from ~2 kW up to 43 kW."
+    },
+    "pilot_amps": {
+      "title": "Pilot Current (A)",
+      "summary": "Maximum current per phase advertised by the charging station / wallbox.",
+      "normalRange": "Typically 10 A (socket), 16 A (11 kW), 32 A (22 kW), 63 A (43 kW)."
+    },
+    "ground_res": {
+      "title": "Earth Resistance PE (Ω)",
+      "summary": "Protective earth resistance measured by the Chameleon charger before starting a session.",
+      "normalRange": "Under 100 Ω is ideal. Above ~150 Ω the ZOE may refuse to charge."
+    }
+  }
+}

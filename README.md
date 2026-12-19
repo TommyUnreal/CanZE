@@ -1,17 +1,48 @@
-# CanZE
+# CanZE (Modernized Fork for Renault ZOE Ph1 Q210)
 
-You have to read and agree to the informal warning and the formal disclaimer at the end of this readme.md file!
+Native Android application built on top of the proven CAN/OBD2 core of [fesch/CanZE](https://github.com/fesch/CanZE), modernized with **Jetpack Compose + Material 3** for **Renault ZOE Ph1 Q210** using a **Vgate iCar BT3.0** OBD2 adapter.
 
-CanZE is an Android App that allows you to read out some useful information out of your Renault ZE car (actually Zoe,
-Kangoo & Fluence) that you cannot access using the on-board computer or display.
+## Why This Fork Exists
 
-The website can be found at http://canze.fisch.lu
+Upstream **CanZE** (last released as `1.68beta2` in 2023) provides a rock-solid, community-verified ELM327/ISO-TP communication core for Renault ZOE ECUs. However, its legacy UI is dated, lacks plain-language explanations for metrics and fault codes, and does not support long-term trip, charging, or battery health (SOH) telemetry.
 
+This fork preserves the battle-tested CAN/OBD2 engine while adding a clean modern interface, structured diagnostics with plain-language DTC guidance, **English default with full Czech localization**, and a private self-hosted **Home Assistant** integration.
 
-# Issues and language
+## What's New Compared to Upstream CanZE
 
-We strongly urge you to report bugs, issues and requests here on github using the issue system. You have to have a github account for that, but it offloads the team from an awful lot of administrative tasks, wasting valuable time that would better be spent on more productive work. You can report in English (preferred, and really, we don't mind language errors, NONE of the team members are native speakers!), German, French, Portuguese, Dutch and Danish, as long as you don't mind us answering in English, to keep things coordinated.
+- **Modern UI (Jetpack Compose + Material 3)** — *OEM Instrument Cluster* aesthetic with a dark default theme and light sunlight mode, tabular numerals (`tnum`), portrait (`NavigationBar`) and landscape (`NavigationRail`) layouts without dropping Bluetooth. Organized into 5 sections (*Driving*, *Charging*, *Battery*, *Diagnostics*, *Tools & Settings*, ~30 screens).
+- **English Default + Czech Localization & Contextual Help** — English (`en`) is the default language with full Czech (`cs`) localization in `res/values-cs/` and `assets/help/help_cs.json`. A `(?)` button on every screen and tap-to-explain metrics provide plain-language descriptions and normal ranges for ZOE Q210.
+- **One-Click All-ECU Scan & Separated DTC Library** — scans fault codes (DTCs) and firmware versions across safe ECUs with an offline cache (`AIRBAG` and `ESC` are intentionally skipped for safety). The offline **753-entry DTC guide** (14 ECUs, severity, *"Can I keep driving?"*, step-by-step guidance) is separated from live car diagnostics so it is never confused with active faults.
+- **Background Telemetry & History** — polls 15 core CAN SIDs every 5 s, automatically detects trips and charging sessions (flushing active sessions on Bluetooth disconnect), stores an offline queue in Room, supports optional GPS coordinates (Room migration `v1 → v2`), and syncs over home Wi-Fi.
+- **Private Home Assistant Integration** — includes the self-hosted [`telemetry-server/`](telemetry-server/) (FastAPI + SQLite + Mosquitto + web UI) and the `zoe_panel` Home Assistant custom component with 24 MQTT Auto-Discovery sensors, monthly summaries, SOH curve, odometer history, charging history with quick time-range buttons, and zero public internet exposure. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+- **Secret-Safe Configuration** — stores the API key in `EncryptedSharedPreferences` (Android Keystore). Includes [canze-config.example.json](canze-config.example.json), one-command ADB provisioning via [configure-app.ps1](configure-app.ps1), and manual JSON/text import inside the app.
 
+## Build & Tests
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat testFdroidDebugUnitTest
+.\gradlew.bat assembleFdroidDebug
+```
+
+Output APK: `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
+
+## App Configuration (No Secrets in Git)
+
+1. Copy [canze-config.example.json](canze-config.example.json) to `secrets\canze-local.json` (gitignored) and fill in `serverUrl`, `apiKey`, and `vin`.
+2. With USB debugging enabled on your Android phone, run:
+
+```powershell
+.\configure-app.ps1
+```
+
+The script pushes the configuration into the app's private storage via `run-as`, encrypts `apiKey` in `EncryptedSharedPreferences`, and deletes the staging file immediately. Manual import (`.json` file or pasted text) is also available under *Tools → Home server*.
+
+## Documentation
+
+- [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) — architecture, usage, and setup guide for the self-hosted [`telemetry-server/`](telemetry-server/), MQTT sensors, and private Home Assistant panel.
+- [telemetry-server/](telemetry-server/) — FastAPI + SQLite telemetry backend, web history browser, Mosquitto MQTT config, `zoe_panel` Home Assistant custom component, and Lovelace dashboard template.
+- [CHANGELOG.md](CHANGELOG.md) — full version history following Keep a Changelog.
 
 # Informal warning
 
