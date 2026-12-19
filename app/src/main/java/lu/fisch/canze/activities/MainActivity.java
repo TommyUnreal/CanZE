@@ -79,6 +79,7 @@ import lu.fisch.canze.actors.Field;
 import lu.fisch.canze.actors.Fields;
 import lu.fisch.canze.actors.Frames;
 import lu.fisch.canze.bluetooth.BluetoothManager;
+import lu.fisch.canze.bridge.CanzeFieldBridge;
 import lu.fisch.canze.classes.Activity;
 import lu.fisch.canze.classes.ActivityRegistry;
 import lu.fisch.canze.classes.Crashlytics;
@@ -94,6 +95,7 @@ import lu.fisch.canze.interfaces.BluetoothEvent;
 import lu.fisch.canze.interfaces.DebugListener;
 import lu.fisch.canze.interfaces.FieldListener;
 import lu.fisch.canze.ui.AppSectionsPagerAdapter;
+import lu.fisch.canze.ui.components.ConnectionState;
 import me.drakeet.support.toast.ToastCompat;
 
 public class MainActivity extends AppCompatActivity implements FieldListener /*, android.support.v7.app.ActionBar.TabListener */ {
@@ -216,9 +218,17 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            // BluetoothDevice bluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            BluetoothDevice bluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
 
             if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) {
+                // Ignore disconnects from unrelated Bluetooth devices (watch, headset, car audio)
+                if (bluetoothDevice != null
+                        && bluetoothDeviceAddress != null
+                        && !bluetoothDeviceAddress.isEmpty()
+                        && !bluetoothDeviceAddress.equalsIgnoreCase(bluetoothDevice.getAddress())) {
+                    debug("BT: ignoring ACL_DISCONNECTED from " + bluetoothDevice.getAddress());
+                    return;
+                }
                 //Device has disconnected
 
                 // only resume if this activity is also visible
@@ -1030,6 +1040,11 @@ public class MainActivity extends AppCompatActivity implements FieldListener /*,
 
     private void showBluetoothState(final int btState) {
         mBtState = btState; // save state. The icon must be redrawn in the last state if activity switches
+        CanzeFieldBridge.INSTANCE.setConnectionState(
+                btState == BLUETOOTH_CONNECTED ? ConnectionState.CONNECTED
+                        : (btState == BLUETOOTH_SEARCH ? ConnectionState.CONNECTING
+                        : ConnectionState.DISCONNECTED)
+        );
         if (bluetoothMenutItem != null) {
             View view = bluetoothMenutItem.getActionView();
             if (view == null) return;

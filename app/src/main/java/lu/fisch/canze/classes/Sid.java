@@ -24,6 +24,7 @@ public class Sid {
     public static final String AvailableChargingPower               = "427.40";
     public static final String AvailableEnergy                      = "427.49";
     public static final String HvTemp                               = "42e.44";
+    public static final String ExternalTemp                         = "656.48";
     public static final String RealSpeed                            = "5d7.0";  //ESC-ABS
     public static final String AuxStatus                            = "638.37";
     public static final String WorstAverageConsumption              = "62d.0";

@@ -33,7 +33,10 @@ class TripChargeDetectorTest {
         assertNull(detector.process(TelemetryInput(t0, 0.0, 50010.0, 30.0, 6.6, 18.0, 3, 11.0)).finishedCharge)
         assertNull(detector.process(TelemetryInput(t0 + 300_000, 0.0, 50010.0, 55.0, 12.1, 22.0, 3, 21.0)).finishedCharge)
         assertNull(detector.process(TelemetryInput(t0 + 600_000, 0.0, 50010.0, 80.0, 17.6, 25.0, 3, 18.0)).finishedCharge)
-        val evt = detector.process(TelemetryInput(t0 + 620_000, 0.0, 50010.0, 80.0, 17.6, 25.0, 2, 0.0))
+        // Brief dip does not finalize immediately
+        assertNull(detector.process(TelemetryInput(t0 + 620_000, 0.0, 50010.0, 80.0, 17.6, 25.0, 2, 0.0)).finishedCharge)
+        // Finalizes after 2-minute grace period
+        val evt = detector.process(TelemetryInput(t0 + 730_000, 0.0, 50010.0, 80.0, 17.6, 25.0, 2, 0.0))
 
         val charge = evt.finishedCharge
         assertNotNull(charge)
@@ -78,5 +81,108 @@ class TripChargeDetectorTest {
         val flushed = detector.flushActiveSessions()
         assertNull(flushed.finishedTrip)
         assertNull(flushed.finishedCharge)
+    }
+
+    @Test
+    fun detectsChargeFromPlugConnectedAndHvPowerWhenStatusIsNull() {
+        val detector = TripChargeDetector()
+        val t0 = 5_000_000L
+
+        assertNull(
+            detector.process(
+                TelemetryInput(
+                    t0, 0.0, 44088.0, 91.94, 13.955, 19.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 3.96
+                )
+            ).finishedCharge
+        )
+        assertNull(
+            detector.process(
+                TelemetryInput(
+                    t0 + 600_000, 0.0, 44088.0, 99.64, 15.20, 20.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 2.74
+                )
+            ).finishedCharge
+        )
+        // Unplugging finalizes immediately
+        val evt = detector.process(
+            TelemetryInput(
+                t0 + 620_000, 0.0, 44088.0, 99.64, 15.20, 20.0,
+                chargingStatus = null, chargingPowerKw = null,
+                plugConnected = 0, hvPowerKw = 0.0
+            )
+        )
+
+        val charge = evt.finishedCharge
+        assertNotNull(charge)
+        assertEquals(91.94, charge!!.startSoc, 0.01)
+        assertEquals(99.64, charge.endSoc, 0.01)
+        assertEquals(1.245, charge.chargedKwh, 0.01)
+        assertEquals(3.96, charge.maxPowerKw, 0.01)
+    }
+
+    @Test
+    fun restoredActiveTripFinalizesInsteadOfMergingOnLaterMovingSample() {
+        val t0 = 10_000_000L
+        val first = TripChargeDetector()
+        assertNull(first.process(TelemetryInput(t0, 60.0, 44088.0, 99.0, 15.4, 16.0, null, null)).finishedTrip)
+        assertNull(first.process(TelemetryInput(t0 + 1_800_000, 30.0, 44115.0, 63.0, 9.65, 18.0, null, null)).finishedTrip)
+
+        val savedState = first.exportState()
+
+        // Simulate process restart hours later, starting directly with a moving sample
+        val restored = TripChargeDetector()
+        restored.restoreState(savedState)
+        val returnStart = t0 + 12_600_000L
+        val evt = restored.process(TelemetryInput(returnStart, 45.0, 44115.0, 62.5, 9.6, 14.0, null, null))
+
+        val outbound = evt.finishedTrip
+        assertNotNull(outbound)
+        assertEquals(27.0, outbound!!.distanceKm, 0.01)
+        assertEquals(5.75, outbound.energyUsedKwh, 0.01)
+
+        // And the new return trip tracks separately
+        restored.process(TelemetryInput(returnStart + 1_200_000, 70.0, 44144.0, 21.2, 3.3, 16.0, null, null))
+        val returned = restored.flushActiveSessions().finishedTrip
+        assertNotNull(returned)
+        assertEquals(29.0, returned!!.distanceKm, 0.01)
+    }
+
+    @Test
+    fun preservesLastKnownOdometerAndEnergyAcrossPartialNullMovingSamples() {
+        val detector = TripChargeDetector()
+        val t0 = 20_000_000L
+
+        detector.process(TelemetryInput(t0, 50.0, 44100.0, 80.0, 12.0, 15.0, null, null))
+        detector.process(TelemetryInput(t0 + 300_000, 60.0, 44112.0, 65.0, 9.8, 16.0, null, null))
+        // Partial sample with null odometer/energy/soc should not erase previous values
+        detector.process(TelemetryInput(t0 + 310_000, 55.0, null, null, null, 16.0, null, null))
+
+        val trip = detector.flushActiveSessions().finishedTrip
+        assertNotNull(trip)
+        assertEquals(12.0, trip!!.distanceKm, 0.01)
+        assertEquals(2.2, trip.energyUsedKwh, 0.01)
+        assertEquals(65.0, trip.endSoc, 0.01)
+    }
+
+    @Test
+    fun fillsMissingEndCoordinatesFromFallbackEndOnFinalize() {
+        val detector = TripChargeDetector()
+        val t0 = 30_000_000L
+
+        detector.process(TelemetryInput(t0, 50.0, 44120.0, 53.0, 8.1, 16.0, null, null, lat = 49.73, lon = 13.36))
+        detector.process(TelemetryInput(t0 + 60_000, 40.0, 44144.0, 21.2, 3.3, 16.0, null, null, lat = null, lon = null))
+        // Stationary sample 3+ min later provides GPS fix at destination
+        val trip = detector.process(
+            TelemetryInput(t0 + 250_000, 0.0, 44144.0, 21.2, 3.3, 16.0, null, null, lat = 49.5789, lon = 13.4219)
+        ).finishedTrip
+
+        assertNotNull(trip)
+        assertEquals(49.73, trip!!.startLat!!, 0.0001)
+        assertEquals(13.36, trip.startLon!!, 0.0001)
+        assertEquals(49.5789, trip.endLat!!, 0.0001)
+        assertEquals(13.4219, trip.endLon!!, 0.0001)
     }
 }

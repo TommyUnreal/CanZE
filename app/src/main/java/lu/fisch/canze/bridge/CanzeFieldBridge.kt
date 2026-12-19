@@ -15,6 +15,7 @@ import lu.fisch.canze.bluetooth.BluetoothManager
 import lu.fisch.canze.classes.Sid
 import lu.fisch.canze.devices.Device.INTERVAL_ASAP
 import lu.fisch.canze.interfaces.FieldListener
+import lu.fisch.canze.ui.components.ChartPoint
 import lu.fisch.canze.ui.components.ConnectionState
 import java.util.Locale
 
@@ -52,9 +53,10 @@ object CanzeFieldBridge : FieldListener {
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
-    private val _history = MutableStateFlow<Map<String, List<Double>>>(emptyMap())
-    val history: StateFlow<Map<String, List<Double>>> = _history.asStateFlow()
+    private val _history = MutableStateFlow<Map<String, List<ChartPoint>>>(emptyMap())
+    val history: StateFlow<Map<String, List<ChartPoint>>> = _history.asStateFlow()
 
+    private val lastHistoryRecordedMs = mutableMapOf<String, Long>()
     private val activeSubscriptions = mutableMapOf<String, Int>()
     private val subscriptionIntervals = mutableMapOf<String, Int>()
     private val trackedHistorySids = setOf(
@@ -64,6 +66,7 @@ object CanzeFieldBridge : FieldListener {
         Sid.ChargingPower,
         Sid.AvailableChargingPower,
         Sid.AvailableEnergy,
+        Sid.RangeEstimate,
         Sid.HvTemp,
         Sid.SoC,
         Sid.RealSoC,
@@ -72,7 +75,8 @@ object CanzeFieldBridge : FieldListener {
         Sid.ACPilotAmps
     )
 
-    private const val MAX_HISTORY_POINTS = 120
+    private const val MAX_HISTORY_POINTS = 1500
+    private const val HISTORY_MIN_INTERVAL_MS = 2_000L
 
     @Synchronized
     fun subscribe(sid: String, intervalMs: Int = INTERVAL_ASAP) {
@@ -86,16 +90,21 @@ object CanzeFieldBridge : FieldListener {
             val field = Fields.getInstance().getBySID(sid) ?: return
             field.addListener(this)
             MainActivity.device?.addApplicationField(field, effectiveInterval)
-            // Seed with current cached value immediately
-            val snap = FieldSnapshot(
-                sid = sid,
-                value = field.value,
-                stringValue = field.printValue ?: "",
-                unit = field.unit ?: "",
-                name = field.name ?: sid,
-                lastUpdatedMs = System.currentTimeMillis()
-            )
-            _fields.update { it + (sid to snap) }
+            // Seed with current cached value immediately (preserve last valid value if cached is NaN)
+            val cachedValue = field.value
+            val isValid = !cachedValue.isNaN() && cachedValue.isFinite()
+            val existing = _fields.value[sid]
+            if (isValid || existing == null) {
+                val snap = FieldSnapshot(
+                    sid = sid,
+                    value = cachedValue,
+                    stringValue = field.printValue ?: "",
+                    unit = field.unit ?: "",
+                    name = field.name ?: sid,
+                    lastUpdatedMs = System.currentTimeMillis()
+                )
+                _fields.update { it + (sid to snap) }
+            }
         } catch (_: Exception) {
             // Core may not have loaded CSV definitions yet on cold unit tests
         }
@@ -136,33 +145,48 @@ object CanzeFieldBridge : FieldListener {
     override fun onFieldUpdateEvent(field: Field) {
         val sid = field.sid ?: return
         val value = field.value
+        val now = System.currentTimeMillis()
+        val isValid = !value.isNaN() && value.isFinite()
+
+        // Preserve last valid snapshot on NaN/disconnect glitches
+        if (!isValid && _fields.value[sid]?.isValid == true) {
+            return
+        }
+
         val snap = FieldSnapshot(
             sid = sid,
             value = value,
             stringValue = field.printValue ?: "",
             unit = field.unit ?: "",
             name = field.name ?: sid,
-            lastUpdatedMs = System.currentTimeMillis()
+            lastUpdatedMs = now
         )
         _fields.update { it + (sid to snap) }
 
-        if (sid in trackedHistorySids && !value.isNaN() && value.isFinite()) {
-            _history.update { current ->
-                val list = (current[sid] ?: emptyList()) + value
-                val trimmed = if (list.size > MAX_HISTORY_POINTS) {
-                    list.takeLast(MAX_HISTORY_POINTS)
-                } else {
-                    list
+        if (sid in trackedHistorySids && isValid) {
+            val prevTs = lastHistoryRecordedMs[sid] ?: 0L
+            if (now - prevTs >= HISTORY_MIN_INTERVAL_MS) {
+                lastHistoryRecordedMs[sid] = now
+                val pt = ChartPoint(timestampMs = now, value = value)
+                _history.update { current ->
+                    val list = (current[sid] ?: emptyList()) + pt
+                    val trimmed = if (list.size > MAX_HISTORY_POINTS) {
+                        list.takeLast(MAX_HISTORY_POINTS)
+                    } else {
+                        list
+                    }
+                    current + (sid to trimmed)
                 }
-                current + (sid to trimmed)
             }
         }
 
-        // Notify telemetry collector if attached
+        // Notify telemetry & driving trip collectors if attached
         telemetryHook?.invoke(snap)
+        drivingTripHook?.invoke(snap)
     }
 
     var telemetryHook: ((FieldSnapshot) -> Unit)? = null
+    var drivingTripHook: ((FieldSnapshot) -> Unit)? = null
     var onBluetoothDisconnected: (() -> Unit)? = null
 
     fun refreshConnectionState() {
@@ -235,6 +259,7 @@ object CanzeFieldBridge : FieldListener {
     }
 
     fun clearHistory() {
+        lastHistoryRecordedMs.clear()
         _history.value = emptyMap()
     }
 }

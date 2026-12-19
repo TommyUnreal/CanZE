@@ -632,22 +632,29 @@ public abstract class Device {
     }
 
     /**
-     * Stop the poller thread and wait for it to be finished
+     * Stop the poller thread and wait for it to be finished without disconnecting transport.
      */
-    public void stopAndJoin() {
-        MainActivity.debug("Device.stopAndJoin: start");
+    public void stopPollerAndJoin() {
+        MainActivity.debug("Device.stopPollerAndJoin: start");
         setPollerActive(false);
         try {
             if (pollerThread != null && pollerThread.isAlive()) {
-                MainActivity.debug("Device.stopAndJoin: poller informed. Joining thread");
+                MainActivity.debug("Device.stopPollerAndJoin: poller informed. Joining thread");
                 if (pollerThread != null)
                     pollerThread.join();
                 pollerThread = null;
-            } else MainActivity.debug("Device.stopAndJoin: pollerThread is null");
+            } else MainActivity.debug("Device.stopPollerAndJoin: pollerThread is null");
         } catch (Exception e) {
             e.printStackTrace();
         }
-        MainActivity.debug("Device.stopAndJoin: poller stopped");
+        MainActivity.debug("Device.stopPollerAndJoin: poller stopped");
+    }
+
+    /**
+     * Stop the poller thread and wait for it to be finished
+     */
+    public void stopAndJoin() {
+        stopPollerAndJoin();
     }
 
     private boolean isPollerActive() {

@@ -51,6 +51,7 @@ object EcuScanner {
             false
         }
         if (device == null || !btConnected) {
+            CanzeFieldBridge.refreshConnectionState()
             return@withContext Result.failure(
                 IllegalStateException("Vgate OBD2 adapter is not connected.")
             )
@@ -65,7 +66,7 @@ object EcuScanner {
 
         val found = mutableListOf<ScannedDtcRecord>()
         try {
-            device.stopAndJoin()
+            device.stopPollerAndJoin()
             if (!device.initDevice(1)) {
                 return@withContext Result.failure(
                     IllegalStateException("OBD2 adapter initialization failed.")
@@ -136,7 +137,7 @@ object EcuScanner {
 
             DiagnosticsCacheStore(context).saveDtcScan(ecus.size, found)
             val mappedDtcs = found.map { rec ->
-                val guide = dtcRepo.lookup(rec.ecu, rec.code)
+                val guide = dtcRepo.lookup(rec.ecu, rec.code, rec.rawId)
                 ActiveDtcDto(
                     ecu = rec.ecu,
                     code = rec.code,
@@ -164,6 +165,7 @@ object EcuScanner {
             false
         }
         if (device == null || !btConnected) {
+            CanzeFieldBridge.refreshConnectionState()
             return@withContext Result.failure(
                 IllegalStateException("Vgate OBD2 adapter is not connected.")
             )
@@ -178,7 +180,7 @@ object EcuScanner {
 
         val results = mutableListOf<EcuFirmwareRecord>()
         try {
-            device.stopAndJoin()
+            device.stopPollerAndJoin()
             if (!device.initDevice(1)) {
                 return@withContext Result.failure(
                     IllegalStateException("OBD2 adapter initialization failed.")

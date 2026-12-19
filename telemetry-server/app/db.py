@@ -20,10 +20,10 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
-def _resolve_place(lat: Optional[float], lon: Optional[float], places: List[Dict[str, Any]]) -> Optional[str]:
+def _resolve_place_obj(lat: Optional[float], lon: Optional[float], places: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if lat is None or lon is None:
         return None
-    best_name: Optional[str] = None
+    best_place: Optional[Dict[str, Any]] = None
     best_dist: float = float("inf")
     for p in places:
         plat = p.get("lat")
@@ -34,8 +34,171 @@ def _resolve_place(lat: Optional[float], lon: Optional[float], places: List[Dict
         d = _haversine_m(float(lat), float(lon), float(plat), float(plon))
         if d <= radius and d < best_dist:
             best_dist = d
-            best_name = p.get("name")
-    return best_name
+            best_place = p
+    return best_place
+
+
+def _resolve_place(lat: Optional[float], lon: Optional[float], places: List[Dict[str, Any]]) -> Optional[str]:
+    p = _resolve_place_obj(lat, lon, places)
+    return p.get("name") if p else None
+
+
+def _find_place_by_name(name: Optional[str], places: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not name:
+        return None
+    needle = name.strip().lower()
+    if not needle:
+        return None
+    for p in places:
+        if (p.get("name") or "").strip().lower() == needle:
+            return p
+    return None
+
+
+def _merge_trips(
+    trips: List[Dict[str, Any]],
+    max_pause_min: int = 30,
+    energy_lookup: Optional[Any] = None,
+) -> List[Dict[str, Any]]:
+    """Merge consecutive trips separated by pauses <= max_pause_min.
+
+    Driving duration and average speed strictly exclude pause intervals.
+    """
+    if not trips:
+        return []
+    ordered = sorted(trips, key=lambda t: t.get("start_time_ms") or 0)
+    max_pause_ms = max_pause_min * 60 * 1000
+    groups: List[List[Dict[str, Any]]] = []
+    for t in ordered:
+        if not groups:
+            groups.append([t])
+            continue
+        prev = groups[-1][-1]
+        gap_ms = (t.get("start_time_ms") or 0) - (prev.get("end_time_ms") or 0)
+        if gap_ms <= max_pause_ms:
+            groups[-1].append(t)
+        else:
+            groups.append([t])
+
+    merged_list: List[Dict[str, Any]] = []
+    for legs in groups:
+        if len(legs) == 1:
+            single = dict(legs[0])
+            dur = _duration_min(single.get("start_time_ms"), single.get("end_time_ms"))
+            single["duration_min"] = dur
+            single["total_duration_min"] = dur
+            single["pause_min"] = 0
+            single["segment_count"] = 1
+            single["merged_ids"] = [single["id"]]
+            merged_list.append(single)
+            continue
+
+        first, last = legs[0], legs[-1]
+        start_ms = first.get("start_time_ms")
+        end_ms = last.get("end_time_ms")
+        total_dur_min = _duration_min(start_ms, end_ms)
+
+        driving_ms = 0
+        pause_ms = 0
+        speed_weighted = 0.0
+        speed_weight_sum = 0.0
+        temp_weighted = 0.0
+        temp_weight_sum = 0.0
+        out_temp_weighted = 0.0
+        out_temp_weight_sum = 0.0
+        leg_dist_sum = 0.0
+        energy_sum = 0.0
+        notes: List[str] = []
+
+        for idx, leg in enumerate(legs):
+            ls = leg.get("start_time_ms") or 0
+            le = leg.get("end_time_ms") or ls
+            leg_ms = max(0, le - ls)
+            driving_ms += leg_ms
+            if idx > 0:
+                prev_end = legs[idx - 1].get("end_time_ms") or ls
+                pause_ms += max(0, ls - prev_end)
+
+            d_km = float(leg.get("distance_km") or 0.0)
+            leg_dist_sum += d_km
+            energy_sum += float(leg.get("energy_used_kwh") or 0.0)
+
+            w = float(leg_ms) if leg_ms > 0 else (d_km * 1000.0 if d_km > 0 else 1.0)
+            spd = leg.get("avg_speed_kmh")
+            if spd is not None:
+                speed_weighted += float(spd) * w
+                speed_weight_sum += w
+            tmp = leg.get("avg_battery_temp")
+            if tmp is not None:
+                temp_weighted += float(tmp) * w
+                temp_weight_sum += w
+            otmp = leg.get("avg_outside_temp")
+            if otmp is not None:
+                out_temp_weighted += float(otmp) * w
+                out_temp_weight_sum += w
+
+            note = (leg.get("note") or "").strip()
+            if note and note not in notes:
+                notes.append(note)
+
+        pause_min = int(round(pause_ms / 60000.0))
+        driving_min = int(round(driving_ms / 60000.0))
+
+        start_odo = next((l.get("start_odometer_km") for l in legs if l.get("start_odometer_km") is not None), None)
+        end_odo = next((l.get("end_odometer_km") for l in reversed(legs) if l.get("end_odometer_km") is not None), None)
+        odo_dist = (float(end_odo) - float(start_odo)) if (start_odo is not None and end_odo is not None and end_odo >= start_odo) else 0.0
+        dist_km = round(max(leg_dist_sum, odo_dist), 2)
+        energy_used = round(energy_sum, 3)
+        avg_cons: Optional[float] = None
+        if energy_lookup is not None and odo_dist > leg_dist_sum + 0.2:
+            span_energy = energy_lookup(start_ms, end_ms)
+            if span_energy is not None and span_energy >= energy_sum:
+                energy_used = round(float(span_energy), 3)
+                if dist_km > 0:
+                    avg_cons = round((energy_used / dist_km) * 100.0, 2)
+        if avg_cons is None:
+            # Avoid dividing partial energy by full odometer distance when gap energy is unknown
+            denom = leg_dist_sum if (odo_dist > leg_dist_sum + 0.2 and leg_dist_sum > 0) else dist_km
+            avg_cons = round((energy_used / denom) * 100.0, 2) if denom > 0 else None
+        # Average speed strictly excludes pauses (weighted average across driving legs only)
+        avg_speed = round(speed_weighted / speed_weight_sum, 2) if speed_weight_sum > 0 else None
+        avg_temp = round(temp_weighted / temp_weight_sum, 2) if temp_weight_sum > 0 else None
+        avg_out_temp = round(out_temp_weighted / out_temp_weight_sum, 2) if out_temp_weight_sum > 0 else None
+
+        merged = dict(first)
+        merged.update({
+            "id": first["id"],
+            "merged_ids": [l["id"] for l in legs],
+            "segment_count": len(legs),
+            "start_time_ms": start_ms,
+            "end_time_ms": end_ms,
+            "duration_min": driving_min,
+            "total_duration_min": total_dur_min,
+            "pause_min": pause_min,
+            "start_odometer_km": start_odo,
+            "end_odometer_km": end_odo,
+            "distance_km": dist_km,
+            "start_soc": first.get("start_soc"),
+            "end_soc": last.get("end_soc"),
+            "energy_used_kwh": energy_used,
+            "avg_consumption_kwh100": avg_cons,
+            "avg_speed_kmh": avg_speed,
+            "avg_battery_temp": avg_temp,
+            "avg_outside_temp": avg_out_temp,
+            "start_lat": first.get("start_lat"),
+            "start_lon": first.get("start_lon"),
+            "end_lat": last.get("end_lat"),
+            "end_lon": last.get("end_lon"),
+            "start_place": first.get("start_place"),
+            "end_place": last.get("end_place"),
+            "resolved_start_place": first.get("resolved_start_place"),
+            "resolved_end_place": last.get("resolved_end_place"),
+            "note": " | ".join(notes) if notes else None,
+            "month": _month_from_ms(start_ms),
+        })
+        merged_list.append(merged)
+
+    return sorted(merged_list, key=lambda t: t.get("start_time_ms") or 0, reverse=True)
 
 
 def _month_from_ms(ms: Optional[int]) -> Optional[str]:
@@ -87,6 +250,7 @@ class TelemetryDB:
                     power_kw REAL,
                     avail_energy_kwh REAL,
                     battery_temp_avg REAL,
+                    outside_temp REAL,
                     hv_voltage REAL,
                     hv_current REAL,
                     aux_12v REAL,
@@ -111,6 +275,7 @@ class TelemetryDB:
                     avg_consumption_kwh100 REAL,
                     avg_speed_kmh REAL,
                     avg_battery_temp REAL,
+                    avg_outside_temp REAL,
                     start_lat REAL,
                     start_lon REAL,
                     end_lat REAL,
@@ -163,11 +328,14 @@ class TelemetryDB:
                     lat REAL NOT NULL,
                     lon REAL NOT NULL,
                     radius_m REAL DEFAULT 150,
-                    kind TEXT DEFAULT 'general'
+                    kind TEXT DEFAULT 'general',
+                    price_per_kwh REAL,
+                    currency TEXT DEFAULT 'CZK',
+                    provider TEXT
                 );
                 """
             )
-            # Idempotent migrations for existing SQLite databases created before GPS/places support
+            # Idempotent migrations for existing SQLite databases created before GPS/places/billing support
             migrations = [
                 "ALTER TABLE trips ADD COLUMN start_lat REAL",
                 "ALTER TABLE trips ADD COLUMN start_lon REAL",
@@ -180,6 +348,18 @@ class TelemetryDB:
                 "ALTER TABLE charges ADD COLUMN lon REAL",
                 "ALTER TABLE charges ADD COLUMN place TEXT",
                 "ALTER TABLE charges ADD COLUMN note TEXT",
+                "ALTER TABLE charges ADD COLUMN provider TEXT",
+                "ALTER TABLE charges ADD COLUMN price_per_kwh REAL",
+                "ALTER TABLE charges ADD COLUMN currency TEXT DEFAULT 'CZK'",
+                "ALTER TABLE charges ADD COLUMN exchange_rate REAL DEFAULT 1.0",
+                "ALTER TABLE charges ADD COLUMN target_currency TEXT DEFAULT 'CZK'",
+                "ALTER TABLE charges ADD COLUMN extra_fee REAL DEFAULT 0.0",
+                "ALTER TABLE charges ADD COLUMN total_cost REAL",
+                "ALTER TABLE places ADD COLUMN price_per_kwh REAL",
+                "ALTER TABLE places ADD COLUMN currency TEXT DEFAULT 'CZK'",
+                "ALTER TABLE places ADD COLUMN provider TEXT",
+                "ALTER TABLE samples ADD COLUMN outside_temp REAL",
+                "ALTER TABLE trips ADD COLUMN avg_outside_temp REAL",
             ]
             for stmt in migrations:
                 try:
@@ -201,15 +381,16 @@ class TelemetryDB:
                     """
                     INSERT OR REPLACE INTO samples (
                         id, vin, timestamp_ms, soc, real_soc, soh, odometer_km, range_km,
-                        speed_kmh, power_kw, avail_energy_kwh, battery_temp_avg, hv_voltage,
+                        speed_kmh, power_kw, avail_energy_kwh, battery_temp_avg, outside_temp, hv_voltage,
                         hv_current, aux_12v, avg_consumption_kwh100, charging_status,
                         plug_connected, charging_power_kw
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         s["id"], vin, s["timestampMs"], s.get("soc"), s.get("realSoc"),
                         s.get("soh"), s.get("odometerKm"), s.get("rangeKm"), s.get("speedKmh"),
                         s.get("powerKw"), s.get("availEnergyKwh"), s.get("batteryTempAvg"),
+                        s.get("outsideTemp"),
                         s.get("hvVoltage"), s.get("hvCurrent"), s.get("aux12V"),
                         s.get("avgConsumptionKwh100"), s.get("chargingStatus"),
                         s.get("plugConnected"), s.get("chargingPowerKw"),
@@ -222,8 +403,8 @@ class TelemetryDB:
                     INSERT INTO trips (
                         id, vin, start_time_ms, end_time_ms, start_odometer_km, end_odometer_km,
                         distance_km, start_soc, end_soc, energy_used_kwh, avg_consumption_kwh100,
-                        avg_speed_kmh, avg_battery_temp, start_lat, start_lon, end_lat, end_lon
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        avg_speed_kmh, avg_battery_temp, avg_outside_temp, start_lat, start_lon, end_lat, end_lon
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         vin = excluded.vin,
                         start_time_ms = excluded.start_time_ms,
@@ -237,6 +418,7 @@ class TelemetryDB:
                         avg_consumption_kwh100 = excluded.avg_consumption_kwh100,
                         avg_speed_kmh = excluded.avg_speed_kmh,
                         avg_battery_temp = excluded.avg_battery_temp,
+                        avg_outside_temp = COALESCE(excluded.avg_outside_temp, trips.avg_outside_temp),
                         start_lat = COALESCE(excluded.start_lat, trips.start_lat),
                         start_lon = COALESCE(excluded.start_lon, trips.start_lon),
                         end_lat = COALESCE(excluded.end_lat, trips.end_lat),
@@ -246,7 +428,7 @@ class TelemetryDB:
                         t["id"], vin, t["startTimeMs"], t["endTimeMs"], t.get("startOdometerKm"),
                         t.get("endOdometerKm"), t.get("distanceKm"), t.get("startSoc"),
                         t.get("endSoc"), t.get("energyUsedKwh"), t.get("avgConsumptionKwh100"),
-                        t.get("avgSpeedKmh"), t.get("avgBatteryTemp"),
+                        t.get("avgSpeedKmh"), t.get("avgBatteryTemp"), t.get("avgOutsideTemp"),
                         t.get("startLat"), t.get("startLon"), t.get("endLat"), t.get("endLon"),
                     ),
                 )
@@ -322,27 +504,40 @@ class TelemetryDB:
         radius_m: float = 150.0,
         kind: str = "general",
         place_id: Optional[str] = None,
+        price_per_kwh: Optional[float] = None,
+        currency: str = "CZK",
+        provider: Optional[str] = None,
     ) -> Dict[str, Any]:
         pid = place_id or str(uuid.uuid4())
         clean_name = name.strip()
         clean_kind = kind.strip() or "general"
         clean_radius = max(20.0, min(float(radius_m), 5000.0))
+        clean_currency = (currency or "CZK").strip().upper()[:8] or "CZK"
+        clean_provider = provider.strip() if isinstance(provider, str) and provider.strip() else None
+        clean_price = float(price_per_kwh) if price_per_kwh is not None else None
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO places (id, name, lat, lon, radius_m, kind)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO places (id, name, lat, lon, radius_m, kind, price_per_kwh, currency, provider)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     lat = excluded.lat,
                     lon = excluded.lon,
                     radius_m = excluded.radius_m,
-                    kind = excluded.kind
+                    kind = excluded.kind,
+                    price_per_kwh = excluded.price_per_kwh,
+                    currency = excluded.currency,
+                    provider = excluded.provider
                 """,
-                (pid, clean_name, float(lat), float(lon), clean_radius, clean_kind),
+                (pid, clean_name, float(lat), float(lon), clean_radius, clean_kind, clean_price, clean_currency, clean_provider),
             )
             row = conn.execute("SELECT * FROM places WHERE id = ?", (pid,)).fetchone()
-        return dict(row) if row else {"id": pid, "name": clean_name, "lat": lat, "lon": lon, "radius_m": clean_radius, "kind": clean_kind}
+        return dict(row) if row else {
+            "id": pid, "name": clean_name, "lat": lat, "lon": lon,
+            "radius_m": clean_radius, "kind": clean_kind,
+            "price_per_kwh": clean_price, "currency": clean_currency, "provider": clean_provider,
+        }
 
     def delete_place(self, place_id: str) -> bool:
         with self._connect() as conn:
@@ -364,11 +559,79 @@ class TelemetryDB:
     def _enrich_charge(self, row: Dict[str, Any], places: List[Dict[str, Any]]) -> Dict[str, Any]:
         r = dict(row)
         r["duration_min"] = _duration_min(r.get("start_time_ms"), r.get("end_time_ms"))
-        r["resolved_place"] = (r.get("place") or "").strip() or _resolve_place(
-            r.get("lat"), r.get("lon"), places
-        )
+        gps_place = _resolve_place_obj(r.get("lat"), r.get("lon"), places)
+        explicit_name = (r.get("place") or "").strip()
+        matched_place = _find_place_by_name(explicit_name, places) if explicit_name else gps_place
+        if matched_place is None:
+            matched_place = gps_place
+        r["resolved_place"] = explicit_name or (gps_place.get("name") if gps_place else None)
         r["month"] = _month_from_ms(r.get("start_time_ms"))
+
+        provider = (r.get("provider") or "").strip() or (matched_place.get("provider") if matched_place else None)
+        price = r.get("price_per_kwh")
+        if price is None and matched_place is not None:
+            price = matched_place.get("price_per_kwh")
+        currency = (r.get("currency") or "").strip().upper() or (
+            (matched_place.get("currency") or "").strip().upper() if matched_place else ""
+        ) or "CZK"
+        target_currency = (r.get("target_currency") or "").strip().upper() or "CZK"
+        ex_rate_raw = r.get("exchange_rate")
+        exchange_rate = float(ex_rate_raw) if ex_rate_raw not in (None, 0) else 1.0
+        extra_fee = float(r.get("extra_fee") or 0.0)
+        charged_kwh = float(r.get("charged_kwh") or 0.0)
+
+        source_energy_cost: Optional[float] = round(charged_kwh * float(price), 2) if price is not None else None
+        if source_energy_cost is not None:
+            source_total_cost: Optional[float] = round(source_energy_cost + extra_fee, 2)
+        elif extra_fee > 0:
+            source_total_cost = round(extra_fee, 2)
+        else:
+            source_total_cost = None
+
+        stored_total = r.get("total_cost")
+        if stored_total is not None:
+            converted_total_cost: Optional[float] = round(float(stored_total), 2)
+        elif source_total_cost is not None:
+            converted_total_cost = round(source_total_cost * exchange_rate, 2)
+        else:
+            converted_total_cost = None
+
+        r["resolved_provider"] = provider
+        r["effective_price_per_kwh"] = float(price) if price is not None else None
+        r["effective_currency"] = currency
+        r["effective_target_currency"] = target_currency
+        r["effective_exchange_rate"] = exchange_rate
+        r["effective_extra_fee"] = extra_fee
+        r["source_total_cost"] = source_total_cost
+        r["converted_total_cost"] = converted_total_cost
         return r
+
+    def _make_energy_lookup(self, conn: sqlite3.Connection, vin: str):
+        def _lookup(start_ms: Optional[int], end_ms: Optional[int]) -> Optional[float]:
+            if not start_ms or not end_ms:
+                return None
+            window = 60_000
+            s0 = conn.execute(
+                """
+                SELECT avail_energy_kwh FROM samples
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ? AND avail_energy_kwh IS NOT NULL
+                ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
+                """,
+                (vin, start_ms - window, start_ms + window, start_ms),
+            ).fetchone()
+            s1 = conn.execute(
+                """
+                SELECT avail_energy_kwh FROM samples
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ? AND avail_energy_kwh IS NOT NULL
+                ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
+                """,
+                (vin, end_ms - window, end_ms + window, end_ms),
+            ).fetchone()
+            if s0 and s1 and s0["avail_energy_kwh"] is not None and s1["avail_energy_kwh"] is not None:
+                diff = float(s0["avail_energy_kwh"]) - float(s1["avail_energy_kwh"])
+                return diff if diff >= 0 else None
+            return None
+        return _lookup
 
     def list_trips(
         self,
@@ -386,7 +649,11 @@ class TelemetryDB:
                     "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
                 ).fetchall()
             ]
-        enriched = [self._enrich_trip(r, places) for r in rows]
+            enriched = _merge_trips(
+                [self._enrich_trip(r, places) for r in rows],
+                max_pause_min=30,
+                energy_lookup=self._make_energy_lookup(conn, vin),
+            )
         available_months = sorted({r["month"] for r in enriched if r.get("month")}, reverse=True)
 
         filtered = enriched
@@ -454,6 +721,7 @@ class TelemetryDB:
         total_kwh = sum(float(r.get("charged_kwh") or 0.0) for r in filtered)
         max_kw = max((float(r.get("max_power_kw") or 0.0) for r in filtered), default=0.0)
         avg_kwh = round(total_kwh / len(filtered), 2) if filtered else 0.0
+        total_cost = sum(float(r.get("converted_total_cost") or 0.0) for r in filtered)
 
         safe_limit = max(1, min(int(limit), 500))
         safe_offset = max(0, int(offset))
@@ -465,6 +733,7 @@ class TelemetryDB:
                 "charged_kwh": round(total_kwh, 2),
                 "avg_charged_kwh": avg_kwh,
                 "max_power_kw": round(max_kw, 1),
+                "total_cost": round(total_cost, 2),
             },
             "available_months": available_months,
         }
@@ -494,16 +763,38 @@ class TelemetryDB:
         charge_id: str,
         place: Optional[str] = None,
         note: Optional[str] = None,
+        provider: Optional[str] = None,
+        price_per_kwh: Optional[float] = None,
+        currency: Optional[str] = None,
+        exchange_rate: Optional[float] = None,
+        target_currency: Optional[str] = None,
+        extra_fee: Optional[float] = None,
+        total_cost: Optional[float] = None,
     ) -> bool:
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE charges SET
                     place = COALESCE(?, place),
-                    note = COALESCE(?, note)
+                    note = COALESCE(?, note),
+                    provider = COALESCE(?, provider),
+                    price_per_kwh = COALESCE(?, price_per_kwh),
+                    currency = COALESCE(?, currency),
+                    exchange_rate = COALESCE(?, exchange_rate),
+                    target_currency = COALESCE(?, target_currency),
+                    extra_fee = COALESCE(?, extra_fee),
+                    total_cost = ?
                 WHERE id = ?
                 """,
-                (place, note, charge_id),
+                (
+                    place, note, provider, price_per_kwh,
+                    currency.strip().upper() if currency else None,
+                    exchange_rate,
+                    target_currency.strip().upper() if target_currency else None,
+                    extra_fee,
+                    total_cost,
+                    charge_id,
+                ),
             )
             return cur.rowcount > 0
 
@@ -593,12 +884,16 @@ class TelemetryDB:
                 """,
                 (vin, vin, vin, vin, vin),
             ).fetchone()
-            recent_trips = [
-                self._enrich_trip(dict(r), places)
-                for r in conn.execute(
-                    "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC LIMIT 20", (vin,)
-                ).fetchall()
-            ]
+            recent_trips = _merge_trips(
+                [
+                    self._enrich_trip(dict(r), places)
+                    for r in conn.execute(
+                        "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC LIMIT 40", (vin,)
+                    ).fetchall()
+                ],
+                max_pause_min=30,
+                energy_lookup=self._make_energy_lookup(conn, vin),
+            )[:20]
             recent_charges = [
                 self._enrich_charge(dict(r), places)
                 for r in conn.execute(

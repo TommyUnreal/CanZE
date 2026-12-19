@@ -36,6 +36,7 @@ import lu.fisch.canze.classes.Sid;
 import lu.fisch.canze.actors.Field;
 import lu.fisch.canze.interfaces.DebugListener;
 import lu.fisch.canze.interfaces.FieldListener;
+import lu.fisch.canze.telemetry.TelemetryCollector;
 
 /**
  * Heatmap by jeroen on 27-10-15.
@@ -46,6 +47,8 @@ public class HeatmapCellvoltageActivity extends CanzeActivity implements FieldLi
     private double lowest, highest;
     private double cutoff;
     private final double[] lastVoltage = {0,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4};
+    private final boolean[] receivedCell = new boolean[97];
+    private int receivedCellCount = 0;
     private final boolean[] balancingBits  = new boolean[97];
     private final int lastCell = 96;
     @ColorInt
@@ -106,7 +109,16 @@ public class HeatmapCellvoltageActivity extends CanzeActivity implements FieldLi
             final double value = field.getValue();
 
             lastVoltage[cell] = value;
+            if (!receivedCell[cell] && value > 1.0 && value < 5.0) {
+                receivedCell[cell] = true;
+                receivedCellCount++;
+            }
             if (cell == lastCell) {
+                if (receivedCellCount >= lastCell) {
+                    double[] snapshot = new double[lastCell];
+                    System.arraycopy(lastVoltage, 1, snapshot, 0, lastCell);
+                    TelemetryCollector.INSTANCE.recordCellSnapshot(this, snapshot);
+                }
                 mean = 0;
                 lowest = 5;
                 highest = 3;

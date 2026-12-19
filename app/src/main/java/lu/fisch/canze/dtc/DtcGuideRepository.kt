@@ -46,9 +46,23 @@ class DtcGuideRepository(private val entries: List<DtcGuideEntry>) {
 
     val ecus: List<String> get() = entries.map { it.ecu }.distinct().sorted()
 
-    fun lookup(ecu: String, rawCode: String): DtcGuideEntry? {
+    fun lookup(ecu: String, rawCode: String, rawId: String? = null): DtcGuideEntry? {
         val normCode = normalizeCode(rawCode)
-        return byEcuAndCode[key(ecu, normCode)] ?: byCode[normCode]
+        val normRaw = rawId?.let(::normalizeCode)?.takeIf { it.isNotEmpty() }
+        val candidates = buildList {
+            if (normCode.isNotEmpty()) add(normCode)
+            if (normRaw != null && normRaw != normCode) add(normRaw)
+            if (normRaw != null && normRaw.length > 4) add(normRaw.take(4))
+            if (normCode.length > 4) add(normCode.take(4))
+        }.distinct()
+
+        for (candidate in candidates) {
+            byEcuAndCode[key(ecu, candidate)]?.let { return it }
+        }
+        for (candidate in candidates) {
+            byCode[candidate]?.let { return it }
+        }
+        return null
     }
 
     fun search(query: String, ecuFilter: String? = null): List<DtcGuideEntry> {

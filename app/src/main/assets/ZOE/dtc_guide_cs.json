@@ -1480,15 +1480,14 @@
   {
     "ecu": "DCM",
     "code": "AE01",
-    "originalTitle": "PPP Data Communication Authentication",
-    "titleCs": "PPP Data komunikace Authentication",
+    "originalTitle": "PPP Data Communication Authentication / not configured (B20155 / AE0155)",
+    "titleCs": "Autentizace datové komunikace PPP (not configured / nenakonfigurováno)",
     "severity": "INFO",
     "canDrive": "YES",
-    "plainExplanation": "Komfortní/informační jednotka telematická jednotka (DCM/TCU) zaznamenala chybu (PPP Data komunikace Authentication). Nemá vliv na bezpečnost jízdy ani na stav trakční baterie.",
+    "plainExplanation": "Telematická jednotka (DCM/TCU) není nakonfigurována (not configured, subtyp 55 / B20155 / AE0155) nebo se nemůže autentizovat do datové sítě (PPP Data Communication Authentication). Nemá vliv na bezpečnost jízdy ani na stav trakční baterie.",
     "actionSteps": [
-      "U telematiky (DCM) může jít o dočasný výpadek signálu nebo konec podpory 2G/3G sítě.",
-      "U parkovacích senzorů očistěte snímače v nárazníku od nečistot a ledu.",
-      "Chybu můžete bezpečně ignorovat během jízdy a řešit ji až při pravidelném servisu."
+      "U ZOE Q210 jde o běžný neškodný stav po ukončení podpory 2G/3G sítě nebo při nenakonfigurované telematice (DCM/TCU).",
+      "Chybu můžete bezpečně ignorovat."
     ]
   },
   {

@@ -74,6 +74,9 @@ class ZoeTelemetryProxyView(HomeAssistantView):
     async def patch(self, request: web.Request, subpath: str) -> web.Response:
         return await self._forward(request, subpath)
 
+    async def put(self, request: web.Request, subpath: str) -> web.Response:
+        return await self._forward(request, subpath)
+
     async def delete(self, request: web.Request, subpath: str) -> web.Response:
         return await self._forward(request, subpath)
 

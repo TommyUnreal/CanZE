@@ -1,7 +1,9 @@
 package lu.fisch.canze.telemetry
 
+import kotlinx.serialization.Serializable
 import java.util.UUID
 
+@Serializable
 data class TelemetryInput(
     val timestampMs: Long,
     val speedKmh: Double?,
@@ -12,7 +14,10 @@ data class TelemetryInput(
     val chargingStatus: Int?,
     val chargingPowerKw: Double?,
     val lat: Double? = null,
-    val lon: Double? = null
+    val lon: Double? = null,
+    val plugConnected: Int? = null,
+    val hvPowerKw: Double? = null,
+    val outsideTemp: Double? = null
 )
 
 /**
@@ -25,8 +30,11 @@ class TripChargeDetector {
     private var lastTripSample: TelemetryInput? = null
     private var tripSpeedSum = 0.0
     private var tripTempSum = 0.0
+    private var tripOutsideTempSum = 0.0
+    private var tripOutsideTempSamples = 0
     private var tripSamples = 0
     private var lastMovingMs = 0L
+    private var tripRestoredFromDisk = false
 
     private var activeChargeStart: TelemetryInput? = null
     private var lastChargeSample: TelemetryInput? = null
@@ -34,6 +42,8 @@ class TripChargeDetector {
     private var chargeMaxPower = 0.0
     private var chargeMaxTemp = -100.0
     private var chargeSamples = 0
+    private var lastChargingMs = 0L
+    private var chargeRestoredFromDisk = false
 
     data class DetectionEvents(
         val finishedTrip: TripSessionEntity? = null,
@@ -44,6 +54,63 @@ class TripChargeDetector {
         val finishedTrip = updateTrip(input)
         val finishedCharge = updateCharge(input)
         return DetectionEvents(finishedTrip, finishedCharge)
+    }
+
+    @Serializable
+    data class ActiveDetectorState(
+        val activeTripStart: TelemetryInput? = null,
+        val lastTripSample: TelemetryInput? = null,
+        val tripSpeedSum: Double = 0.0,
+        val tripTempSum: Double = 0.0,
+        val tripOutsideTempSum: Double = 0.0,
+        val tripOutsideTempSamples: Int = 0,
+        val tripSamples: Int = 0,
+        val lastMovingMs: Long = 0L,
+        val activeChargeStart: TelemetryInput? = null,
+        val lastChargeSample: TelemetryInput? = null,
+        val chargePowerSum: Double = 0.0,
+        val chargeMaxPower: Double = 0.0,
+        val chargeMaxTemp: Double = -100.0,
+        val chargeSamples: Int = 0,
+        val lastChargingMs: Long = 0L
+    )
+
+    fun exportState(): ActiveDetectorState = ActiveDetectorState(
+        activeTripStart = activeTripStart,
+        lastTripSample = lastTripSample,
+        tripSpeedSum = tripSpeedSum,
+        tripTempSum = tripTempSum,
+        tripOutsideTempSum = tripOutsideTempSum,
+        tripOutsideTempSamples = tripOutsideTempSamples,
+        tripSamples = tripSamples,
+        lastMovingMs = lastMovingMs,
+        activeChargeStart = activeChargeStart,
+        lastChargeSample = lastChargeSample,
+        chargePowerSum = chargePowerSum,
+        chargeMaxPower = chargeMaxPower,
+        chargeMaxTemp = chargeMaxTemp,
+        chargeSamples = chargeSamples,
+        lastChargingMs = lastChargingMs
+    )
+
+    fun restoreState(state: ActiveDetectorState) {
+        activeTripStart = state.activeTripStart
+        lastTripSample = state.lastTripSample
+        tripSpeedSum = state.tripSpeedSum
+        tripTempSum = state.tripTempSum
+        tripOutsideTempSum = state.tripOutsideTempSum
+        tripOutsideTempSamples = state.tripOutsideTempSamples
+        tripSamples = state.tripSamples
+        lastMovingMs = state.lastMovingMs
+        tripRestoredFromDisk = state.activeTripStart != null
+        activeChargeStart = state.activeChargeStart
+        lastChargeSample = state.lastChargeSample
+        chargePowerSum = state.chargePowerSum
+        chargeMaxPower = state.chargeMaxPower
+        chargeMaxTemp = state.chargeMaxTemp
+        chargeSamples = state.chargeSamples
+        lastChargingMs = state.lastChargingMs
+        chargeRestoredFromDisk = state.activeChargeStart != null
     }
 
     /**
@@ -58,22 +125,48 @@ class TripChargeDetector {
 
     private fun updateTrip(input: TelemetryInput): TripSessionEntity? {
         val speed = input.speedKmh ?: 0.0
-        val isCharging = input.chargingStatus == 3
+        val acPower = input.chargingPowerKw ?: 0.0
+        val dcPower = if (input.plugConnected == 1) (input.hvPowerKw ?: 0.0) else 0.0
+        val isCharging = input.chargingStatus == 3 || acPower > 0.4 || dcPower > 0.4
         val isMoving = speed > 2.0 && !isCharging
 
         if (isMoving) {
+            var finished: TripSessionEntity? = null
+            if (tripRestoredFromDisk && activeTripStart != null && lastMovingMs > 0L && (input.timestampMs - lastMovingMs) >= TRIP_END_IDLE_MS) {
+                finished = finalizeActiveTrip()
+            }
+            tripRestoredFromDisk = false
             if (activeTripStart == null) {
                 activeTripStart = input
                 tripSpeedSum = 0.0
                 tripTempSum = 0.0
+                tripOutsideTempSum = 0.0
+                tripOutsideTempSamples = 0
                 tripSamples = 0
+            } else {
+                activeTripStart = activeTripStart?.copy(
+                    odometerKm = activeTripStart?.odometerKm ?: input.odometerKm,
+                    soc = activeTripStart?.soc ?: input.soc,
+                    availEnergyKwh = activeTripStart?.availEnergyKwh ?: input.availEnergyKwh,
+                    lat = activeTripStart?.lat ?: input.lat,
+                    lon = activeTripStart?.lon ?: input.lon
+                )
             }
-            lastTripSample = input
+            val prev = lastTripSample
+            lastTripSample = input.copy(
+                odometerKm = input.odometerKm ?: prev?.odometerKm,
+                soc = input.soc ?: prev?.soc,
+                availEnergyKwh = input.availEnergyKwh ?: prev?.availEnergyKwh
+            )
             lastMovingMs = input.timestampMs
             tripSpeedSum += speed
             tripTempSum += (input.batteryTempAvg ?: 15.0)
+            if (input.outsideTemp != null) {
+                tripOutsideTempSum += input.outsideTemp
+                tripOutsideTempSamples++
+            }
             tripSamples++
-            return null
+            return finished
         }
 
         if (activeTripStart == null) return null
@@ -88,17 +181,29 @@ class TripChargeDetector {
 
     private fun finalizeActiveTrip(fallbackEnd: TelemetryInput? = null): TripSessionEntity? {
         val start = activeTripStart ?: return null
-        val end = lastTripSample ?: fallbackEnd ?: start
+        val rawEnd = lastTripSample ?: fallbackEnd ?: start
+        val end = if (rawEnd.lat == null || rawEnd.lon == null) {
+            rawEnd.copy(
+                lat = rawEnd.lat ?: fallbackEnd?.lat,
+                lon = rawEnd.lon ?: fallbackEnd?.lon
+            )
+        } else {
+            rawEnd
+        }
         activeTripStart = null
         lastTripSample = null
         val samples = tripSamples
         val speedSum = tripSpeedSum
         val tempSum = tripTempSum
+        val outsideTempSum = tripOutsideTempSum
+        val outsideTempSamples = tripOutsideTempSamples
         tripSamples = 0
         tripSpeedSum = 0.0
         tripTempSum = 0.0
+        tripOutsideTempSum = 0.0
+        tripOutsideTempSamples = 0
 
-        return buildFinishedTrip(start, end, speedSum, tempSum, samples)
+        return buildFinishedTrip(start, end, speedSum, tempSum, samples, outsideTempSum, outsideTempSamples)
     }
 
     private fun buildFinishedTrip(
@@ -106,7 +211,9 @@ class TripChargeDetector {
         end: TelemetryInput,
         speedSum: Double,
         tempSum: Double,
-        samples: Int
+        samples: Int,
+        outsideTempSum: Double,
+        outsideTempSamples: Int
     ): TripSessionEntity? {
         val startOdo = start.odometerKm ?: 0.0
         val endOdo = end.odometerKm ?: startOdo
@@ -135,6 +242,7 @@ class TripChargeDetector {
             avgConsumptionKwh100 = avgCons.coerceIn(0.0, 99.0),
             avgSpeedKmh = if (samples > 0) speedSum / samples else 0.0,
             avgBatteryTemp = if (samples > 0) tempSum / samples else 0.0,
+            avgOutsideTemp = if (outsideTempSamples > 0) outsideTempSum / outsideTempSamples else null,
             startLat = start.lat,
             startLon = start.lon,
             endLat = end.lat,
@@ -144,28 +252,44 @@ class TripChargeDetector {
     }
 
     private fun updateCharge(input: TelemetryInput): ChargeSessionEntity? {
-        val power = input.chargingPowerKw ?: 0.0
-        val isCharging = input.chargingStatus == 3 || power > 0.4
+        val acPower = input.chargingPowerKw ?: 0.0
+        val dcPower = if (input.plugConnected == 1) (input.hvPowerKw ?: 0.0) else 0.0
+        val power = maxOf(acPower, dcPower)
+        val isCharging = input.chargingStatus == 3 || acPower > 0.4 || dcPower > 0.4
 
         if (isCharging) {
+            var finished: ChargeSessionEntity? = null
+            if (chargeRestoredFromDisk && activeChargeStart != null && lastChargingMs > 0L && (input.timestampMs - lastChargingMs) >= CHARGE_END_IDLE_MS) {
+                finished = finalizeActiveCharge()
+            }
+            chargeRestoredFromDisk = false
             if (activeChargeStart == null) {
                 activeChargeStart = input
                 chargePowerSum = 0.0
                 chargeMaxPower = 0.0
                 chargeMaxTemp = input.batteryTempAvg ?: -100.0
                 chargeSamples = 0
+            } else if (activeChargeStart?.availEnergyKwh == null && input.availEnergyKwh != null) {
+                activeChargeStart = activeChargeStart?.copy(availEnergyKwh = input.availEnergyKwh)
             }
             lastChargeSample = input
+            lastChargingMs = input.timestampMs
             chargePowerSum += power.coerceAtLeast(0.0)
             if (power > chargeMaxPower) chargeMaxPower = power
             val temp = input.batteryTempAvg
             if (temp != null && temp > chargeMaxTemp) chargeMaxTemp = temp
             chargeSamples++
-            return null
+            return finished
         }
 
         if (activeChargeStart == null) return null
-        return finalizeActiveCharge(fallbackEnd = input)
+        val idleMs = input.timestampMs - lastChargingMs
+        // Grace period so short BT drops, missed CAN frames, or top-balancing dips
+        // do not split or discard an active charging session.
+        if (idleMs >= CHARGE_END_IDLE_MS || input.plugConnected == 0) {
+            return finalizeActiveCharge(fallbackEnd = input)
+        }
+        return null
     }
 
     private fun finalizeActiveCharge(fallbackEnd: TelemetryInput? = null): ChargeSessionEntity? {
@@ -221,5 +345,6 @@ class TripChargeDetector {
 
     companion object {
         const val TRIP_END_IDLE_MS = 3 * 60 * 1000L
+        const val CHARGE_END_IDLE_MS = 2 * 60 * 1000L
     }
 }

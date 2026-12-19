@@ -751,7 +751,30 @@ const I18N = {
     tab_trips: "Trips",
     tab_charges: "Charging",
     tab_charts: "Charts",
-    tab_battery: "Battery & Places",
+    tab_battery: "Battery",
+    tab_settings: "Settings",
+    departure: "Departure",
+    arrival: "Arrival",
+    pauses: "Pauses",
+    odo_end: "Odometer",
+    note_col: "Note",
+    outside_temp: "Temp",
+    distance_col: "Distance",
+    speed_col: "Speed",
+    battery_temp_col: "Battery",
+    energy_col: "Energy",
+    provider: "Provider",
+    provider_ph: "e.g. CEZ, PRE, Ionity",
+    price_per_kwh: "Price / kWh",
+    currency: "Currency",
+    extra_fee: "Extra fee",
+    extra_fee_ph: "e.g. parking / idle fee",
+    exchange_rate: "Exchange rate",
+    target_currency: "Target currency",
+    total_cost: "Total cost",
+    converted_total: "Converted total",
+    fx_section: "Currency conversion",
+    edit_place: "Edit place",
     last_data: "Last data:",
     refresh: "Refresh",
     loading: "Loading data…",
@@ -899,7 +922,30 @@ const I18N = {
     tab_trips: "Jízdy",
     tab_charges: "Nabíjení",
     tab_charts: "Grafy",
-    tab_battery: "Baterie & Místa",
+    tab_battery: "Baterie",
+    tab_settings: "Nastavení",
+    departure: "Odjezd",
+    arrival: "Příjezd",
+    pauses: "Pauzy",
+    odo_end: "Odometr",
+    note_col: "Poznámka",
+    outside_temp: "Teplota",
+    distance_col: "Vzdálenost",
+    speed_col: "Rychlost",
+    battery_temp_col: "Baterie",
+    energy_col: "Energie",
+    provider: "Provider",
+    provider_ph: "např. ČEZ, PRE, Ionity",
+    price_per_kwh: "Cena / kWh",
+    currency: "Měna",
+    extra_fee: "Extra poplatek",
+    extra_fee_ph: "např. za stání na nabíječce",
+    exchange_rate: "Kurz",
+    target_currency: "Cílová měna",
+    total_cost: "Celková cena",
+    converted_total: "Po přepočtu",
+    fx_section: "Měnová konverze",
+    edit_place: "Upravit místo",
     last_data: "Poslední data:",
     refresh: "Obnovit",
     loading: "Načítám data…",
@@ -1777,36 +1823,43 @@ class ZoeTelemetryApp extends HTMLElement {
           <div class="table-wrap"><table>
             <thead>
               <tr>
-                <th>${this.t("date_time")}</th>
+                <th>${this.t("departure")}</th>
+                <th>${this.t("arrival")}</th>
                 <th>${this.t("duration")}</th>
+                <th>${this.t("pauses")}</th>
                 <th>${this.t("from_to")}</th>
-                <th>km</th>
+                <th>${this.t("distance_col")}</th>
                 <th>SoC</th>
-                <th>kWh</th>
-                <th>kWh/100</th>
-                <th>km/h</th>
-                <th>°C</th>
+                <th>${this.t("energy_col")}</th>
+                <th>${this.t("consumption")}</th>
+                <th>${this.t("speed_col")}</th>
+                <th>${this.t("battery_temp_col")}</th>
+                <th>${this.t("outside_temp")}</th>
+                <th>${this.t("odo_end")}</th>
+                <th>${this.t("note_col")}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               ${items.map((t) => `
                 <tr>
-                  <td>
-                    <div>${fmtTs(t.start_time_ms, lang)}</div>
-                    ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
-                  </td>
+                  <td>${fmtTs(t.start_time_ms, lang)}</td>
+                  <td>${fmtTs(t.end_time_ms, lang)}</td>
                   <td>${t.duration_min !== null && t.duration_min !== undefined ? `${t.duration_min} min` : "--"}</td>
+                  <td>${t.pause_min ? `<span class="badge">${t.pause_min} min</span>` : "—"}</td>
                   <td>
                     <div>${placeCell(t.resolved_start_place, t.start_lat, t.start_lon, mapLbl)}</div>
                     <div style="color:var(--z-text-muted);">→ ${placeCell(t.resolved_end_place, t.end_lat, t.end_lon, mapLbl)}</div>
                   </td>
-                  <td><strong>${fmtNum(t.distance_km, 1)}</strong></td>
+                  <td><strong>${fmtNum(t.distance_km, 1)}</strong> <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
                   <td>${fmtNum(t.start_soc, 0)}→${fmtNum(t.end_soc, 0)} %</td>
-                  <td>${fmtNum(t.energy_used_kwh, 2)}</td>
-                  <td class="blue"><strong>${fmtNum(t.avg_consumption_kwh100, 1)}</strong></td>
-                  <td>${fmtNum(t.avg_speed_kmh, 0)}</td>
-                  <td>${fmtNum(t.avg_battery_temp, 0)}</td>
+                  <td>${fmtNum(t.energy_used_kwh, 2)} <span style="font-size:11px;color:var(--z-text-muted);">kWh</span></td>
+                  <td class="blue"><strong>${fmtNum(t.avg_consumption_kwh100, 1)}</strong> <span style="display:inline-flex;flex-direction:column;vertical-align:middle;font-size:9px;line-height:1;color:var(--z-text-muted);text-align:center;margin-left:2px;"><span style="border-bottom:1px solid currentColor;padding-bottom:1px;">kWh</span><span>100</span></span></td>
+                  <td>${fmtNum(t.avg_speed_kmh, 0)} <span style="font-size:11px;color:var(--z-text-muted);">km/h</span></td>
+                  <td>${fmtNum(t.avg_battery_temp, 0)} °C</td>
+                  <td>${t.avg_outside_temp !== null && t.avg_outside_temp !== undefined ? `${fmtNum(t.avg_outside_temp, 0)} °C` : "—"}</td>
+                  <td>${fmtInt(t.end_odometer_km, "--", lang)} <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
+                  <td>${t.note ? `<div class="note" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;" title="${esc(t.note)}">${esc(t.note)}</div>` : "—"}</td>
                   <td><button class="btn btn-icon" data-edit-trip="${esc(t.id)}" title="${this.t("edit_trip")}" aria-label="${this.t("edit_trip")}">${ICONS.edit}</button></td>
                 </tr>`).join("")}
             </tbody>
@@ -1849,6 +1902,7 @@ class ZoeTelemetryApp extends HTMLElement {
           <div><span>${this.t("total_charged")} </span><strong class="blue">${fmtNum(ft.charged_kwh, 2)} kWh</strong></div>
           <div><span>${this.t("avg_per_charge")} </span><strong>${fmtNum(ft.avg_charged_kwh, 2)} kWh</strong></div>
           <div><span>${this.t("max_power")} </span><strong class="ok">${fmtNum(ft.max_power_kw, 1)} kW</strong></div>
+          ${ft.total_cost ? `<div><span>${this.t("total_cost")}: </span><strong>${fmtNum(ft.total_cost, 2)} CZK</strong></div>` : ""}
         </div>
 
         ${items.length ? `
@@ -1860,30 +1914,41 @@ class ZoeTelemetryApp extends HTMLElement {
                 <th>${this.t("place")}</th>
                 <th>SoC</th>
                 <th>${this.t("charged")}</th>
+                <th>${this.t("total_cost")}</th>
                 <th>${this.t("max_kw")}</th>
                 <th>${this.t("avg_kw")}</th>
                 <th>${this.t("max_temp")}</th>
                 <th>Odo (km)</th>
+                <th>${this.t("note_col")}</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              ${items.map((c) => `
+              ${items.map((c) => {
+                const targetCur = c.effective_target_currency || "CZK";
+                const srcCur = c.effective_currency || targetCur;
+                const costCell = c.converted_total_cost !== null && c.converted_total_cost !== undefined
+                  ? `<div><strong>${fmtNum(c.converted_total_cost, 2)} ${esc(targetCur)}</strong></div>${srcCur !== targetCur && c.source_total_cost !== null ? `<div class="note">${fmtNum(c.source_total_cost, 2)} ${esc(srcCur)}</div>` : ""}`
+                  : "--";
+                return `
                 <tr>
-                  <td>
-                    <div>${fmtTs(c.start_time_ms, lang)}</div>
-                    ${c.note ? `<div class="note">${esc(c.note)}</div>` : ""}
-                  </td>
+                  <td>${fmtTs(c.start_time_ms, lang)}</td>
                   <td>${c.duration_min !== null && c.duration_min !== undefined ? `${c.duration_min} min` : "--"}</td>
-                  <td>${placeCell(c.resolved_place, c.lat, c.lon, mapLbl)}</td>
+                  <td>
+                    <div>${placeCell(c.resolved_place, c.lat, c.lon, mapLbl)}</div>
+                    ${c.resolved_provider ? `<div class="note">${esc(c.resolved_provider)}</div>` : ""}
+                  </td>
                   <td>${fmtNum(c.start_soc, 0)}→${fmtNum(c.end_soc, 0)} %</td>
                   <td class="blue"><strong>${fmtNum(c.charged_kwh, 2)} kWh</strong></td>
+                  <td>${costCell}</td>
                   <td class="ok"><strong>${fmtNum(c.max_power_kw, 1)}</strong></td>
                   <td>${fmtNum(c.avg_power_kw, 1)}</td>
                   <td>${fmtNum(c.max_battery_temp, 0)}</td>
                   <td>${fmtInt(c.odometer_km, "--", lang)}</td>
+                  <td>${c.note ? `<div class="note" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;" title="${esc(c.note)}">${esc(c.note)}</div>` : "—"}</td>
                   <td><button class="btn btn-icon" data-edit-charge="${esc(c.id)}" title="${this.t("edit_charge")}" aria-label="${this.t("edit_charge")}">${ICONS.edit}</button></td>
-                </tr>`).join("")}
+                </tr>`;
+              }).join("")}
             </tbody>
           </table></div>
           <div class="pager">
@@ -1982,15 +2047,12 @@ class ZoeTelemetryApp extends HTMLElement {
     `;
   }
 
-  renderBatteryAndPlaces() {
-    const mapLbl = this.t("map_link");
+  renderBattery() {
     const d = this.summary || {};
     const lsn = d.latest_snapshot || {};
     const cells = lsn.cell_voltages || [];
     const avg = cells.length ? cells.reduce((a, b) => a + b, 0) / cells.length : 0;
-    const places = d.places || [];
     const dtcs = lsn.active_dtcs || [];
-    const placeKindLabel = (k) => this.t(`place_${k}`) || k;
 
     return `
       <div class="card">
@@ -2010,42 +2072,6 @@ class ZoeTelemetryApp extends HTMLElement {
 
       <div class="card">
         <div class="card-head">
-          <h2>${ICONS.pin}<span>${this.t("saved_places")} (${places.length})</span></h2>
-        </div>
-        <div class="chart-caption" style="margin-top:0;margin-bottom:12px;">${this.t("places_desc")}</div>
-        <div class="form-row" style="margin-bottom:14px;">
-          <div><input id="pl-name" placeholder="${this.t("place_name_ph")}" /></div>
-          <div><input id="pl-lat" type="number" step="any" placeholder="Lat" /></div>
-          <div><input id="pl-lon" type="number" step="any" placeholder="Lon" /></div>
-          <div><input id="pl-radius" type="number" value="150" placeholder="${this.t("radius_ph")}" /></div>
-          <div>
-            <select id="pl-kind">
-              <option value="home">${this.t("place_home")}</option>
-              <option value="charger">${this.t("place_charger")}</option>
-              <option value="work">${this.t("place_work")}</option>
-              <option value="general">${this.t("place_general")}</option>
-            </select>
-          </div>
-          <div><button class="btn btn-primary" id="pl-add">${this.t("add_btn")}</button></div>
-        </div>
-        ${places.length ? `
-          <div class="table-wrap"><table>
-            <thead><tr><th>${this.t("name")}</th><th>${this.t("type")}</th><th>GPS</th><th>${this.t("radius")}</th><th></th></tr></thead>
-            <tbody>
-              ${places.map((p) => `
-                <tr>
-                  <td><strong>${esc(p.name)}</strong></td>
-                  <td><span class="badge">${esc(placeKindLabel(p.kind))}</span></td>
-                  <td>${placeCell("", p.lat, p.lon, mapLbl)}</td>
-                  <td>${fmtNum(p.radius_m, 0)} m</td>
-                  <td><button class="btn btn-sm btn-danger" data-del-place="${esc(p.id)}">${this.t("delete_btn")}</button></td>
-                </tr>`).join("")}
-            </tbody>
-          </table></div>` : `<div class="empty">${ICONS.info}<span>${this.t("no_places")}</span></div>`}
-      </div>
-
-      <div class="card">
-        <div class="card-head">
           <h2>${dtcs.length ? ICONS.alert : ICONS.check}<span>${this.t("active_dtcs")} (${dtcs.length})</span></h2>
         </div>
         ${dtcs.length ? `
@@ -2060,6 +2086,64 @@ class ZoeTelemetryApp extends HTMLElement {
               </tr>`).join("")}
             </tbody>
           </table></div>` : `<div class="status-banner status-banner-ok">${ICONS.check}<span>${this.t("no_dtcs")}</span></div>`}
+      </div>
+    `;
+  }
+
+  renderSettings() {
+    const mapLbl = this.t("map_link");
+    const d = this.summary || {};
+    const places = d.places || [];
+    const placeKindLabel = (k) => this.t(`place_${k}`) || k;
+    const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
+
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h2>${ICONS.pin}<span>${this.t("saved_places")} (${places.length})</span></h2>
+        </div>
+        <div class="chart-caption" style="margin-top:0;margin-bottom:12px;">${this.t("places_desc")}</div>
+        <div class="form-row" style="margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+          <div><input id="pl-name" placeholder="${this.t("place_name_ph")}" /></div>
+          <div><input id="pl-lat" type="number" step="any" placeholder="Lat" style="width:110px;" /></div>
+          <div><input id="pl-lon" type="number" step="any" placeholder="Lon" style="width:110px;" /></div>
+          <div><input id="pl-radius" type="number" value="150" placeholder="${this.t("radius_ph")}" style="width:90px;" /></div>
+          <div>
+            <select id="pl-kind">
+              <option value="home">${this.t("place_home")}</option>
+              <option value="charger">${this.t("place_charger")}</option>
+              <option value="work">${this.t("place_work")}</option>
+              <option value="general">${this.t("place_general")}</option>
+            </select>
+          </div>
+          <div><input id="pl-provider" placeholder="${this.t("provider_ph")}" /></div>
+          <div><input id="pl-price" type="number" step="any" placeholder="${this.t("price_per_kwh")}" style="width:105px;" /></div>
+          <div>
+            <select id="pl-currency">
+              ${currencies.map((cur) => `<option value="${cur}">${cur}</option>`).join("")}
+            </select>
+          </div>
+          <div><button class="btn btn-primary" id="pl-add">${this.t("add_btn")}</button></div>
+        </div>
+        ${places.length ? `
+          <div class="table-wrap"><table>
+            <thead><tr><th>${this.t("name")}</th><th>${this.t("type")}</th><th>${this.t("provider")}</th><th>${this.t("price_per_kwh")}</th><th>GPS</th><th>${this.t("radius")}</th><th></th></tr></thead>
+            <tbody>
+              ${places.map((p) => `
+                <tr>
+                  <td><strong>${esc(p.name)}</strong></td>
+                  <td><span class="badge">${esc(placeKindLabel(p.kind))}</span></td>
+                  <td>${p.provider ? esc(p.provider) : "—"}</td>
+                  <td>${p.price_per_kwh !== null && p.price_per_kwh !== undefined ? `${fmtNum(p.price_per_kwh, 2)} ${esc(p.currency || "CZK")}` : "—"}</td>
+                  <td>${placeCell("", p.lat, p.lon, mapLbl)}</td>
+                  <td>${fmtNum(p.radius_m, 0)} m</td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-icon" data-edit-place="${esc(p.id)}" title="${this.t("edit_place")}" aria-label="${this.t("edit_place")}">${ICONS.edit}</button>
+                    <button class="btn btn-sm btn-danger" data-del-place="${esc(p.id)}">${this.t("delete_btn")}</button>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table></div>` : `<div class="empty">${ICONS.info}<span>${this.t("no_places")}</span></div>`}
       </div>
     `;
   }
@@ -2092,12 +2176,52 @@ class ZoeTelemetryApp extends HTMLElement {
     }
     if (this.modal.type === "charge") {
       const c = this.modal.item;
+      const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
+      const srcCur = c.effective_currency || c.currency || "CZK";
+      const tgtCur = c.effective_target_currency || c.target_currency || "CZK";
+      const priceVal = c.effective_price_per_kwh ?? c.price_per_kwh ?? "";
+      const exRateVal = c.effective_exchange_rate ?? c.exchange_rate ?? 1;
+      const feeVal = c.effective_extra_fee ?? c.extra_fee ?? 0;
+      const kwh = Number(c.charged_kwh || 0);
       return `
         <div class="modal-bg" id="modal-bg">
           <div class="modal">
             <h2 style="margin-bottom:4px;">${this.t("modal_edit_charge")} — ${fmtTs(c.start_time_ms, lang)}</h2>
+            <div style="font-size:12px;color:var(--z-text-muted);margin-bottom:10px;">${fmtNum(kwh, 2)} kWh</div>
             <label>${this.t("modal_charge_place")}</label>
             <input id="m-place" value="${esc(c.place || c.resolved_place || "")}" placeholder="${this.t("modal_charge_ph")}" />
+            <label>${this.t("provider")}</label>
+            <input id="m-provider" value="${esc(c.provider || c.resolved_provider || "")}" placeholder="${this.t("provider_ph")}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label>${this.t("price_per_kwh")}</label>
+                <input id="m-price" type="number" step="any" value="${esc(priceVal)}" placeholder="0.00" />
+              </div>
+              <div>
+                <label>${this.t("currency")}</label>
+                <select id="m-currency">
+                  ${currencies.map((cur) => `<option value="${cur}" ${cur === srcCur ? "selected" : ""}>${cur}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <label>${this.t("extra_fee")} (${esc(srcCur)})</label>
+            <input id="m-extra-fee" type="number" step="any" value="${esc(feeVal)}" placeholder="${this.t("extra_fee_ph")}" />
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--z-border);">
+              <div style="font-size:12px;font-weight:600;margin-bottom:6px;">${this.t("fx_section")}</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div>
+                  <label>${this.t("exchange_rate")}</label>
+                  <input id="m-ex-rate" type="number" step="any" value="${esc(exRateVal)}" placeholder="1.0" />
+                </div>
+                <div>
+                  <label>${this.t("target_currency")}</label>
+                  <select id="m-target-currency">
+                    ${currencies.map((cur) => `<option value="${cur}" ${cur === tgtCur ? "selected" : ""}>${cur}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+              <div id="m-cost-preview" style="margin-top:8px;font-size:13px;font-weight:600;color:var(--z-accent);"></div>
+            </div>
             <label>${this.t("modal_note")}</label>
             <input id="m-note" value="${esc(c.note || "")}" placeholder="${this.t("modal_charge_note_ph")}" />
             <div style="margin-top:12px;">
@@ -2106,6 +2230,50 @@ class ZoeTelemetryApp extends HTMLElement {
             <div class="modal-actions">
               <button class="btn" id="m-cancel">${this.t("cancel")}</button>
               <button class="btn btn-primary" id="m-save">${this.t("save")}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    if (this.modal.type === "place") {
+      const p = this.modal.item;
+      const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
+      const pCur = (p.currency || "CZK").toUpperCase();
+      return `
+        <div class="modal-bg" id="modal-bg">
+          <div class="modal">
+            <h2 style="margin-bottom:4px;">${this.t("edit_place")} — ${esc(p.name)}</h2>
+            <label>${this.t("name")}</label>
+            <input id="mp-name" value="${esc(p.name)}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div><label>Lat</label><input id="mp-lat" type="number" step="any" value="${esc(p.lat)}" /></div>
+              <div><label>Lon</label><input id="mp-lon" type="number" step="any" value="${esc(p.lon)}" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div><label>${this.t("radius")} (m)</label><input id="mp-radius" type="number" value="${esc(p.radius_m || 150)}" /></div>
+              <div>
+                <label>${this.t("type")}</label>
+                <select id="mp-kind">
+                  <option value="home" ${p.kind === "home" ? "selected" : ""}>${this.t("place_home")}</option>
+                  <option value="charger" ${p.kind === "charger" ? "selected" : ""}>${this.t("place_charger")}</option>
+                  <option value="work" ${p.kind === "work" ? "selected" : ""}>${this.t("place_work")}</option>
+                  <option value="general" ${p.kind === "general" ? "selected" : ""}>${this.t("place_general")}</option>
+                </select>
+              </div>
+            </div>
+            <label>${this.t("provider")}</label>
+            <input id="mp-provider" value="${esc(p.provider || "")}" placeholder="${this.t("provider_ph")}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div><label>${this.t("price_per_kwh")}</label><input id="mp-price" type="number" step="any" value="${esc(p.price_per_kwh ?? "")}" placeholder="0.00" /></div>
+              <div>
+                <label>${this.t("currency")}</label>
+                <select id="mp-currency">
+                  ${currencies.map((cur) => `<option value="${cur}" ${cur === pCur ? "selected" : ""}>${cur}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button class="btn" id="m-cancel">${this.t("cancel")}</button>
+              <button class="btn btn-primary" id="mp-save">${this.t("save")}</button>
             </div>
           </div>
         </div>`;
@@ -2129,6 +2297,7 @@ class ZoeTelemetryApp extends HTMLElement {
       ["charges", this.t("tab_charges"), ICONS.charges],
       ["months", this.t("tab_charts"), ICONS.months],
       ["battery", this.t("tab_battery"), ICONS.battery],
+      ["settings", this.t("tab_settings"), ICONS.pin],
     ];
 
     let body = "";
@@ -2136,7 +2305,8 @@ class ZoeTelemetryApp extends HTMLElement {
     else if (this.tab === "trips") body = this.renderTrips();
     else if (this.tab === "charges") body = this.renderCharges();
     else if (this.tab === "months") body = this.renderMonths();
-    else if (this.tab === "battery") body = this.renderBatteryAndPlaces();
+    else if (this.tab === "battery") body = this.renderBattery();
+    else if (this.tab === "settings") body = this.renderSettings();
 
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
@@ -2271,18 +2441,36 @@ class ZoeTelemetryApp extends HTMLElement {
       const lon = parseFloat(root.getElementById("pl-lon").value);
       const radius_m = parseFloat(root.getElementById("pl-radius").value) || 150;
       const kind = root.getElementById("pl-kind").value;
+      const provider = root.getElementById("pl-provider")?.value.trim() || null;
+      const priceRaw = root.getElementById("pl-price")?.value;
+      const price_per_kwh = priceRaw !== "" && priceRaw !== undefined ? parseFloat(priceRaw) : null;
+      const currency = root.getElementById("pl-currency")?.value || "CZK";
       if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
         this.error = "Vyplňte název a platné souřadnice lat / lon.";
         this.render();
         return;
       }
       try {
-        await this.api("POST", "places", { name, lat, lon, radius_m, kind });
+        await this.api("POST", "places", {
+          name, lat, lon, radius_m, kind,
+          provider,
+          price_per_kwh: Number.isNaN(price_per_kwh) ? null : price_per_kwh,
+          currency,
+        });
         await this.refreshAll();
       } catch (e) {
         this.error = `Uložení místa selhalo: ${e.message}`;
         this.render();
       }
+    });
+    root.querySelectorAll("[data-edit-place]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const item = ((this.summary || {}).places || []).find((x) => x.id === el.dataset.editPlace);
+        if (item) {
+          this.modal = { type: "place", item };
+          this.render();
+        }
+      });
     });
     root.querySelectorAll("[data-del-place]").forEach((el) => {
       el.addEventListener("click", async () => {
@@ -2339,11 +2527,61 @@ class ZoeTelemetryApp extends HTMLElement {
     }
     if (this.modal && this.modal.type === "charge") {
       const c = this.modal.item;
+      const kwh = Number(c.charged_kwh || 0);
+      const updatePreview = () => {
+        const prevEl = root.getElementById("m-cost-preview");
+        if (!prevEl) return;
+        const priceRaw = root.getElementById("m-price")?.value;
+        const feeRaw = root.getElementById("m-extra-fee")?.value;
+        const rateRaw = root.getElementById("m-ex-rate")?.value;
+        const srcCur = root.getElementById("m-currency")?.value || "CZK";
+        const tgtCur = root.getElementById("m-target-currency")?.value || "CZK";
+        const price = priceRaw !== "" ? parseFloat(priceRaw) : null;
+        const fee = feeRaw !== "" ? (parseFloat(feeRaw) || 0) : 0;
+        const rate = rateRaw !== "" ? (parseFloat(rateRaw) || 1) : 1;
+        if (price === null && fee <= 0) {
+          prevEl.textContent = "";
+          return;
+        }
+        const srcTotal = (price !== null && !Number.isNaN(price) ? kwh * price : 0) + fee;
+        const tgtTotal = srcTotal * rate;
+        if (srcCur === tgtCur && rate === 1) {
+          prevEl.textContent = `${this.t("total_cost")}: ${fmtNum(srcTotal, 2)} ${srcCur}`;
+        } else {
+          prevEl.textContent = `${this.t("total_cost")}: ${fmtNum(srcTotal, 2)} ${srcCur} → ${fmtNum(tgtTotal, 2)} ${tgtCur}`;
+        }
+      };
+      ["m-price", "m-extra-fee", "m-ex-rate", "m-currency", "m-target-currency"].forEach((id) => {
+        root.getElementById(id)?.addEventListener("input", updatePreview);
+        root.getElementById(id)?.addEventListener("change", updatePreview);
+      });
+      updatePreview();
+
       root.getElementById("m-save")?.addEventListener("click", async () => {
         const place = root.getElementById("m-place").value.trim();
+        const provider = root.getElementById("m-provider")?.value.trim() || null;
         const note = root.getElementById("m-note").value.trim();
+        const priceRaw = root.getElementById("m-price")?.value;
+        const price_per_kwh = priceRaw !== "" && priceRaw !== undefined ? parseFloat(priceRaw) : null;
+        const currency = root.getElementById("m-currency")?.value || "CZK";
+        const feeRaw = root.getElementById("m-extra-fee")?.value;
+        const extra_fee = feeRaw !== "" && feeRaw !== undefined ? (parseFloat(feeRaw) || 0) : 0;
+        const rateRaw = root.getElementById("m-ex-rate")?.value;
+        const exchange_rate = rateRaw !== "" && rateRaw !== undefined ? (parseFloat(rateRaw) || 1) : 1;
+        const target_currency = root.getElementById("m-target-currency")?.value || "CZK";
+        const validPrice = price_per_kwh !== null && !Number.isNaN(price_per_kwh) ? price_per_kwh : null;
+        const srcTotal = validPrice !== null ? (kwh * validPrice + extra_fee) : (extra_fee > 0 ? extra_fee : null);
+        const total_cost = srcTotal !== null ? Math.round(srcTotal * exchange_rate * 100) / 100 : null;
         try {
-          await this.api("PATCH", `charges/${encodeURIComponent(c.id)}`, { place, note });
+          await this.api("PATCH", `charges/${encodeURIComponent(c.id)}`, {
+            place, note, provider,
+            price_per_kwh: validPrice,
+            currency,
+            extra_fee,
+            exchange_rate,
+            target_currency,
+            total_cost,
+          });
           this.modal = null;
           await this.loadCharges();
         } catch (e) {
@@ -2357,6 +2595,32 @@ class ZoeTelemetryApp extends HTMLElement {
         await this.api("POST", "places", { name, lat: c.lat, lon: c.lon, radius_m: 150, kind: "charger" });
         this.summary = await this.api("GET", "summary");
         await this.loadCharges();
+      });
+    }
+    if (this.modal && this.modal.type === "place") {
+      const p = this.modal.item;
+      root.getElementById("mp-save")?.addEventListener("click", async () => {
+        const name = root.getElementById("mp-name").value.trim();
+        const lat = parseFloat(root.getElementById("mp-lat").value);
+        const lon = parseFloat(root.getElementById("mp-lon").value);
+        const radius_m = parseFloat(root.getElementById("mp-radius").value) || 150;
+        const kind = root.getElementById("mp-kind").value;
+        const provider = root.getElementById("mp-provider")?.value.trim() || null;
+        const priceRaw = root.getElementById("mp-price")?.value;
+        const price_per_kwh = priceRaw !== "" && priceRaw !== undefined ? parseFloat(priceRaw) : null;
+        const currency = root.getElementById("mp-currency")?.value || "CZK";
+        try {
+          await this.api("PUT", `places/${encodeURIComponent(p.id)}`, {
+            name, lat, lon, radius_m, kind, provider,
+            price_per_kwh: Number.isNaN(price_per_kwh) ? null : price_per_kwh,
+            currency,
+          });
+          this.modal = null;
+          await this.refreshAll();
+        } catch (e) {
+          this.error = `${this.t("save_failed")} ${e.message}`;
+          this.render();
+        }
       });
     }
   }

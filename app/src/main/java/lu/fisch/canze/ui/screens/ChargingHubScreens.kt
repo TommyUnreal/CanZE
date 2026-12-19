@@ -1,5 +1,6 @@
 package lu.fisch.canze.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,17 +11,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ElectricalServices
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import lu.fisch.canze.R
@@ -35,72 +39,66 @@ import lu.fisch.canze.ui.components.LinearGaugeBar
 import lu.fisch.canze.ui.components.MetricTile
 import lu.fisch.canze.ui.components.SectionHeader
 import lu.fisch.canze.ui.components.StatusBadge
+import lu.fisch.canze.ui.components.SubtabIconBar
+import lu.fisch.canze.ui.components.SubtabIconItem
 import lu.fisch.canze.ui.theme.CanzeTokens
 import java.util.Locale
 
-private val CHARGING_SUBTABS = listOf(
-    R.string.ui_chg_tab_overview,
-    R.string.ui_chg_tab_prediction,
-    R.string.ui_chg_tab_graphs,
-    R.string.ui_chg_tab_history,
-    R.string.ui_chg_tab_chameleon
+internal val CHARGING_SUBTABS = listOf(
+    SubtabIconItem(R.string.ui_chg_tab_overview, Icons.Filled.Dashboard),
+    SubtabIconItem(R.string.ui_chg_tab_prediction, Icons.Filled.Schedule),
+    SubtabIconItem(R.string.ui_chg_tab_graphs, Icons.Filled.ShowChart),
+    SubtabIconItem(R.string.ui_chg_tab_history, Icons.Filled.History),
+    SubtabIconItem(R.string.ui_chg_tab_chameleon, Icons.Filled.ElectricalServices)
 )
 
 @Composable
 fun ChargingHubScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
     onExplainMetric: (String) -> Unit,
     onActiveScreenChanged: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scroll = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CHARGING_SUBTABS.take(3).forEachIndexed { idx, labelRes ->
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForChargingTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CHARGING_SUBTABS.drop(3).forEachIndexed { offset, labelRes ->
-                val idx = offset + 3
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForChargingTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        if (!isLandscape) {
+            SubtabIconBar(
+                items = CHARGING_SUBTABS,
+                selectedIndex = selectedTab,
+                onSelect = { idx ->
+                    onSelectTab(idx)
+                    onActiveScreenChanged(routeKeyForChargingTab(idx))
+                }
+            )
         }
 
-        when (selectedTab) {
-            0 -> ChargingOverviewContent(onExplainMetric)
-            1 -> ChargingPredictionContent(onExplainMetric)
-            2 -> ChargingGraphsContent()
-            3 -> ChargingHistoryContent()
-            4 -> ChargingTechContent(onExplainMetric)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            when (selectedTab) {
+                0 -> ChargingOverviewContent(onExplainMetric)
+                1 -> ChargingPredictionContent(onExplainMetric)
+                2 -> ChargingGraphsContent()
+                3 -> ChargingHistoryContent()
+                4 -> ChargingTechContent(onExplainMetric)
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
-private fun routeKeyForChargingTab(idx: Int): String = when (idx) {
+internal fun routeKeyForChargingTab(idx: Int): String = when (idx) {
     0 -> "charging"
     1 -> "charging_prediction"
     2 -> "charging_graph"
@@ -202,21 +200,50 @@ private fun ChargingPredictionContent(onExplainMetric: (String) -> Unit) {
 
 @Composable
 private fun ChargingGraphsContent() {
+    ObserveCanFields(
+        listOf(Sid.ChargingPower, Sid.ACPilotAmps, Sid.AvailableEnergy, Sid.HvTemp)
+    )
     val history by CanzeFieldBridge.history.collectAsState()
     val colors = CanzeTokens.colors
     CanzeLineChart(
         title = stringResource(R.string.ui_chg_chart_power_pilot),
         series = listOf(
-            ChartSeries(stringResource(R.string.ui_chg_chart_power), history[Sid.ChargingPower].orEmpty(), colors.charge, " kW"),
-            ChartSeries(stringResource(R.string.ui_chg_chart_pilot), history[Sid.ACPilotAmps].orEmpty(), colors.warn, " A")
-        )
+            ChartSeries(
+                label = stringResource(R.string.ui_chg_chart_power),
+                points = history[Sid.ChargingPower].orEmpty(),
+                color = colors.charge,
+                unit = "kW",
+                decimals = 1
+            ),
+            ChartSeries(
+                label = stringResource(R.string.ui_chg_chart_pilot),
+                points = history[Sid.ACPilotAmps].orEmpty(),
+                color = colors.warn,
+                unit = "A",
+                decimals = 0
+            )
+        ),
+        dualAxis = true
     )
     CanzeLineChart(
         title = stringResource(R.string.ui_chg_chart_energy_temp),
         series = listOf(
-            ChartSeries(stringResource(R.string.ui_drv_energy), history[Sid.AvailableEnergy].orEmpty(), colors.ok, " kWh"),
-            ChartSeries(stringResource(R.string.ui_chg_chart_temp), history[Sid.HvTemp].orEmpty(), colors.critical, " °C")
-        )
+            ChartSeries(
+                label = stringResource(R.string.ui_drv_energy),
+                points = history[Sid.AvailableEnergy].orEmpty(),
+                color = colors.ok,
+                unit = "kWh",
+                decimals = 1
+            ),
+            ChartSeries(
+                label = stringResource(R.string.ui_chg_chart_temp),
+                points = history[Sid.HvTemp].orEmpty(),
+                color = colors.critical,
+                unit = "°C",
+                decimals = 1
+            )
+        ),
+        dualAxis = true
     )
 }
 

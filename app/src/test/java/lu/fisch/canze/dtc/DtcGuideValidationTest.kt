@@ -52,6 +52,22 @@ class DtcGuideValidationTest {
     }
 
     @Test
+    fun lookupResolvesRawIdPrefixForObdDisplayCodesAndNotConfigured() {
+        val assetsDir = listOf(
+            File("src/main/assets/ZOE"),
+            File("app/src/main/assets/ZOE")
+        ).firstOrNull { it.exists() } ?: error("Cannot find assets/ZOE directory")
+        val repo = DtcGuideRepository.fromJson(File(assetsDir, "dtc_guide_cs.json").readText(Charsets.UTF_8))
+
+        val dcm = repo.lookup("DCM", "B20155", "ae0155")
+        assertTrue("Expected DCM/B20155 (ae0155) to resolve to AE01", dcm != null && dcm.code == "AE01")
+        assertTrue("Expected 'not configured' search to find DCM/AE01", repo.search("not configured").any { it.ecu == "DCM" && it.code == "AE01" })
+
+        val usm = repo.lookup("USM", "B11114", "921114")
+        assertTrue("Expected USM/B11114 (921114) to resolve to 9211", usm != null && usm.code == "9211")
+    }
+
+    @Test
     fun searchFindsByCodeAndKeywords() {
         val sampleJson = """
             [

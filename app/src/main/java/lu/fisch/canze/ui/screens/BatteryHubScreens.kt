@@ -1,5 +1,6 @@
 package lu.fisch.canze.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,17 +11,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DeviceThermostat
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import lu.fisch.canze.R
@@ -36,72 +41,66 @@ import lu.fisch.canze.ui.components.LinearGaugeBar
 import lu.fisch.canze.ui.components.MetricTile
 import lu.fisch.canze.ui.components.ModuleTemperatureHeatmapGrid
 import lu.fisch.canze.ui.components.SectionHeader
+import lu.fisch.canze.ui.components.SubtabIconBar
+import lu.fisch.canze.ui.components.SubtabIconItem
 import lu.fisch.canze.ui.theme.CanzeTokens
 import java.util.Locale
 
-private val BATTERY_SUBTABS = listOf(
-    R.string.ui_bat_tab_overview,
-    R.string.ui_bat_tab_cells,
-    R.string.ui_bat_tab_temps,
-    R.string.ui_bat_tab_12v,
-    R.string.ui_bat_tab_leak
+internal val BATTERY_SUBTABS = listOf(
+    SubtabIconItem(R.string.ui_bat_tab_overview, Icons.Filled.HealthAndSafety),
+    SubtabIconItem(R.string.ui_bat_tab_cells, Icons.Filled.GridView),
+    SubtabIconItem(R.string.ui_bat_tab_temps, Icons.Filled.DeviceThermostat),
+    SubtabIconItem(R.string.ui_bat_tab_12v, Icons.Filled.BatteryStd),
+    SubtabIconItem(R.string.ui_bat_tab_leak, Icons.Filled.Bolt)
 )
 
 @Composable
 fun BatteryHubScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
     onExplainMetric: (String) -> Unit,
     onActiveScreenChanged: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scroll = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BATTERY_SUBTABS.take(3).forEachIndexed { idx, labelRes ->
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForBatteryTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BATTERY_SUBTABS.drop(3).forEachIndexed { offset, labelRes ->
-                val idx = offset + 3
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForBatteryTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        if (!isLandscape) {
+            SubtabIconBar(
+                items = BATTERY_SUBTABS,
+                selectedIndex = selectedTab,
+                onSelect = { idx ->
+                    onSelectTab(idx)
+                    onActiveScreenChanged(routeKeyForBatteryTab(idx))
+                }
+            )
         }
 
-        when (selectedTab) {
-            0 -> BatteryOverviewContent(onExplainMetric)
-            1 -> CellVoltageHeatmapContent(onExplainMetric)
-            2 -> BatteryTempHeatmapContent(onExplainMetric)
-            3 -> Aux12VContent(onExplainMetric)
-            4 -> LeakCurrentsContent(onExplainMetric)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            when (selectedTab) {
+                0 -> BatteryOverviewContent(onExplainMetric)
+                1 -> CellVoltageHeatmapContent(onExplainMetric)
+                2 -> BatteryTempHeatmapContent(onExplainMetric)
+                3 -> Aux12VContent(onExplainMetric)
+                4 -> LeakCurrentsContent(onExplainMetric)
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
-private fun routeKeyForBatteryTab(idx: Int): String = when (idx) {
+internal fun routeKeyForBatteryTab(idx: Int): String = when (idx) {
     0 -> "battery"
     1 -> "cells"
     2 -> "temps"
@@ -239,7 +238,16 @@ private fun Aux12VContent(onExplainMetric: (String) -> Unit) {
 
     CanzeLineChart(
         title = stringResource(R.string.ui_bat_12v_chart),
-        series = listOf(ChartSeries("12V", history[Sid.Aux12V].orEmpty(), colors.ok, " V"))
+        series = listOf(
+            ChartSeries(
+                label = "12V",
+                points = history[Sid.Aux12V].orEmpty(),
+                color = colors.ok,
+                unit = "V",
+                decimals = 2
+            )
+        ),
+        dualAxis = false
     )
 }
 

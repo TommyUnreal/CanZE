@@ -39,6 +39,7 @@ services:
       - MQTT_PASS=${MQTT_PASS:?MQTT_PASS must be set in .env}
       - MQTT_ENABLED=true
       - ZOE_DEFAULT_LANG=${ZOE_DEFAULT_LANG:-en}
+      - TZ=${TZ:-UTC}
     volumes:
       - ./data:/data
     healthcheck:

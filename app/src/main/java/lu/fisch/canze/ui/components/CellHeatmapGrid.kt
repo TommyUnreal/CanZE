@@ -2,6 +2,7 @@ package lu.fisch.canze.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,11 +44,35 @@ fun CellVoltageHeatmapGrid(
     val minV = valid.minOrNull() ?: 0.0
     val maxV = valid.maxOrNull() ?: 0.0
     val avgV = if (valid.isNotEmpty()) valid.average() else 0.0
+    var selectedCellIdx by remember { mutableStateOf<Int?>(null) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        selectedCellIdx?.let { idx ->
+            val v = cellVoltages.getOrNull(idx) ?: Double.NaN
+            val isValid = v > 1.0 && v < 5.0
+            val deltaMv = if (isValid && avgV > 1.0) (v - avgV) * 1000.0 else 0.0
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = if (isValid) {
+                        String.format(Locale.US, "Cell #%d: %.3f V (Δ %+.0f mV vs avg)", idx + 1, v, deltaMv)
+                    } else {
+                        "Cell #${idx + 1}: --"
+                    },
+                    style = NumericStyles.MonoCode.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
         val rows = (cellVoltages.size + columns - 1) / columns
         for (r in 0 until rows) {
             Row(
@@ -56,6 +85,7 @@ fun CellVoltageHeatmapGrid(
                         val v = cellVoltages[idx]
                         val isValid = v > 1.0 && v < 5.0
                         val deltaMv = if (isValid && avgV > 1.0) (v - avgV) * 1000.0 else 0.0
+                        val isSelected = selectedCellIdx == idx
                         val tileBg = when {
                             !isValid -> MaterialTheme.colorScheme.surfaceVariant
                             deltaMv <= -25.0 || deltaMv >= 25.0 -> colors.criticalDim
@@ -63,6 +93,7 @@ fun CellVoltageHeatmapGrid(
                             else -> colors.okDim
                         }
                         val tileBorder = when {
+                            isSelected -> MaterialTheme.colorScheme.primary
                             !isValid -> colors.borderSubtle
                             deltaMv <= -25.0 || deltaMv >= 25.0 -> colors.critical
                             deltaMv <= -12.0 || deltaMv >= 12.0 -> colors.warn
@@ -74,7 +105,8 @@ fun CellVoltageHeatmapGrid(
                                 .height(34.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(tileBg)
-                                .border(1.dp, tileBorder, RoundedCornerShape(4.dp)),
+                                .border(if (isSelected) 2.dp else 1.dp, tileBorder, RoundedCornerShape(4.dp))
+                                .clickable { selectedCellIdx = if (isSelected) null else idx },
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -121,10 +153,37 @@ fun ModuleTemperatureHeatmapGrid(
     modifier: Modifier = Modifier
 ) {
     val colors = CanzeTokens.colors
+    var selectedModuleIdx by remember { mutableStateOf<Int?>(null) }
+    val validTemps = moduleTemps.filter { it > -40.0 && it < 90.0 && !it.isNaN() }
+    val avgT = if (validTemps.isNotEmpty()) validTemps.average() else Double.NaN
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        selectedModuleIdx?.let { idx ->
+            val t = moduleTemps.getOrNull(idx) ?: Double.NaN
+            val isValid = t > -40.0 && t < 90.0 && !t.isNaN()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = if (isValid && !avgT.isNaN()) {
+                        String.format(Locale.US, "Module #%d: %.1f °C (Δ %+.1f °C vs avg)", idx + 1, t, t - avgT)
+                    } else if (isValid) {
+                        String.format(Locale.US, "Module #%d: %.1f °C", idx + 1, t)
+                    } else {
+                        "Module #${idx + 1}: -- °C"
+                    },
+                    style = NumericStyles.MonoCode.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
         val rows = (moduleTemps.size + columns - 1) / columns
         for (r in 0 until rows) {
             Row(
@@ -136,7 +195,9 @@ fun ModuleTemperatureHeatmapGrid(
                     if (idx < moduleTemps.size) {
                         val t = moduleTemps[idx]
                         val isValid = t > -40.0 && t < 90.0 && !t.isNaN()
+                        val isSelected = selectedModuleIdx == idx
                         val (bg, borderColor) = when {
+                            isSelected -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
                             !isValid -> MaterialTheme.colorScheme.surfaceVariant to colors.borderSubtle
                             t >= 40.0 -> colors.criticalDim to colors.critical
                             t >= 32.0 -> colors.warnDim to colors.warn
@@ -148,7 +209,8 @@ fun ModuleTemperatureHeatmapGrid(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(bg)
-                                .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+                                .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(6.dp))
+                                .clickable { selectedModuleIdx = if (isSelected) null else idx }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {

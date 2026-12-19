@@ -70,6 +70,13 @@ class TripMetaUpdate(BaseModel):
 class ChargeMetaUpdate(BaseModel):
     place: Optional[str] = None
     note: Optional[str] = None
+    provider: Optional[str] = None
+    price_per_kwh: Optional[float] = None
+    currency: Optional[str] = None
+    exchange_rate: Optional[float] = None
+    target_currency: Optional[str] = None
+    extra_fee: Optional[float] = None
+    total_cost: Optional[float] = None
 
 
 class PlaceCreate(BaseModel):
@@ -78,6 +85,9 @@ class PlaceCreate(BaseModel):
     lon: float
     radius_m: float = 150.0
     kind: str = "general"
+    price_per_kwh: Optional[float] = None
+    currency: str = "CZK"
+    provider: Optional[str] = None
 
 
 def verify_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")) -> None:
@@ -155,6 +165,13 @@ def patch_charge(charge_id: str, body: ChargeMetaUpdate) -> Dict[str, Any]:
         charge_id=charge_id,
         place=body.place,
         note=body.note,
+        provider=body.provider,
+        price_per_kwh=body.price_per_kwh,
+        currency=body.currency,
+        exchange_rate=body.exchange_rate,
+        target_currency=body.target_currency,
+        extra_fee=body.extra_fee,
+        total_cost=body.total_cost,
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Charge not found")
@@ -174,6 +191,24 @@ def create_place(body: PlaceCreate) -> Dict[str, Any]:
         lon=body.lon,
         radius_m=body.radius_m,
         kind=body.kind,
+        price_per_kwh=body.price_per_kwh,
+        currency=body.currency,
+        provider=body.provider,
+    )
+
+
+@app.put("/api/v1/places/{place_id}")
+def update_place(place_id: str, body: PlaceCreate) -> Dict[str, Any]:
+    return db.upsert_place(
+        name=body.name,
+        lat=body.lat,
+        lon=body.lon,
+        radius_m=body.radius_m,
+        kind=body.kind,
+        place_id=place_id,
+        price_per_kwh=body.price_per_kwh,
+        currency=body.currency,
+        provider=body.provider,
     )
 
 

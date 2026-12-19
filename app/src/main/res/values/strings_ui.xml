@@ -12,6 +12,7 @@
 
     <!-- Common components -->
     <string name="ui_chart_waiting">Waiting for enough data to draw chart…</string>
+    <string name="ui_chart_tap_hint">Tap / drag chart</string>
     <string name="ui_help">Help</string>
     <string name="ui_power_regen">REGEN</string>
     <string name="ui_power_drive">DRIVE</string>
@@ -24,10 +25,18 @@
     <string name="ui_drv_tab_consumption">Consumption</string>
     <string name="ui_drv_tab_range">Range</string>
     <string name="ui_drv_tab_braking">Braking</string>
-    <string name="ui_drv_tab_avg_speed">Avg. speed</string>
+    <string name="ui_drv_tab_avg_speed">Measure</string>
     <string name="ui_drv_soc_upper">STATE OF CHARGE (SOC)</string>
+    <string name="ui_drv_soc_short_upper">SOC</string>
     <string name="ui_drv_range_upper">RANGE</string>
     <string name="ui_drv_speed_upper">SPEED</string>
+    <string name="ui_drv_current_power">Power draw</string>
+    <string name="ui_drv_trip_avg_speed">Trip avg speed</string>
+    <string name="ui_drv_trip_avg_cons">Trip avg</string>
+    <string name="ui_drv_rolling_1km_cons">Last 1 km</string>
+    <string name="ui_drv_chart_range_title">Range history (km)</string>
+    <string name="ui_drv_avail_energy_trip">Available energy &amp; SoC (trip)</string>
+    <string name="ui_drv_trip_history_label">Trip history (0–22 kWh / 0–100%)</string>
     <string name="ui_drv_usable_soc_fmt">Usable SoC (real %1$s %%)</string>
     <string name="ui_drv_speed">Speed</string>
     <string name="ui_drv_consumption">Consumption</string>

@@ -113,6 +113,7 @@ class LanSyncWorker(
                         realSoc = it.realSoc, soh = it.soh, odometerKm = it.odometerKm,
                         rangeKm = it.rangeKm, speedKmh = it.speedKmh, powerKw = it.powerKw,
                         availEnergyKwh = it.availEnergyKwh, batteryTempAvg = it.batteryTempAvg,
+                        outsideTemp = it.outsideTemp,
                         hvVoltage = it.hvVoltage, hvCurrent = it.hvCurrent, aux12V = it.aux12V,
                         avgConsumptionKwh100 = it.avgConsumptionKwh100,
                         chargingStatus = it.chargingStatus, plugConnected = it.plugConnected,
@@ -127,6 +128,7 @@ class LanSyncWorker(
                         energyUsedKwh = it.energyUsedKwh,
                         avgConsumptionKwh100 = it.avgConsumptionKwh100,
                         avgSpeedKmh = it.avgSpeedKmh, avgBatteryTemp = it.avgBatteryTemp,
+                        avgOutsideTemp = it.avgOutsideTemp,
                         startLat = it.startLat, startLon = it.startLon,
                         endLat = it.endLat, endLon = it.endLon
                     )

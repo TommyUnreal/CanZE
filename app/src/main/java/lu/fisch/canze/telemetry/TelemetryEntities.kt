@@ -26,6 +26,7 @@ data class TelemetrySampleEntity(
     val powerKw: Double?,
     val availEnergyKwh: Double?,
     val batteryTempAvg: Double?,
+    val outsideTemp: Double? = null,
     val hvVoltage: Double?,
     val hvCurrent: Double?,
     val aux12V: Double?,
@@ -50,6 +51,7 @@ data class TripSessionEntity(
     val avgConsumptionKwh100: Double,
     val avgSpeedKmh: Double,
     val avgBatteryTemp: Double,
+    val avgOutsideTemp: Double? = null,
     val startLat: Double? = null,
     val startLon: Double? = null,
     val endLat: Double? = null,
@@ -152,7 +154,7 @@ interface TelemetryDao {
         ChargeSessionEntity::class,
         BatteryHealthSnapshotEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class TelemetryDatabase : RoomDatabase() {
@@ -173,13 +175,20 @@ abstract class TelemetryDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE telemetry_samples ADD COLUMN outsideTemp REAL")
+                db.execSQL("ALTER TABLE trip_sessions ADD COLUMN avgOutsideTemp REAL")
+            }
+        }
+
         fun getInstance(context: Context): TelemetryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     TelemetryDatabase::class.java,
                     "canze_zoe_telemetry.db"
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
         }
     }

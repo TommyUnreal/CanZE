@@ -1,6 +1,8 @@
 package lu.fisch.canze.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.TireRepair
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -26,12 +33,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,18 +59,27 @@ import lu.fisch.canze.ui.components.KeyValueRow
 import lu.fisch.canze.ui.components.MetricTile
 import lu.fisch.canze.ui.components.SectionHeader
 import lu.fisch.canze.ui.components.StatusBadge
+import lu.fisch.canze.ui.components.SubtabIconBar
+import lu.fisch.canze.ui.components.SubtabIconItem
 import lu.fisch.canze.ui.theme.CanzeTokens
 import lu.fisch.canze.ui.theme.NumericStyles
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val DIAG_SUBTABS = listOf(
-    R.string.ui_diag_tab_dtc,
-    R.string.ui_diag_tab_tpms,
-    R.string.ui_diag_tab_climate,
-    R.string.ui_diag_tab_firmware
+internal val DIAG_SUBTABS = listOf(
+    SubtabIconItem(R.string.ui_diag_tab_dtc, Icons.Filled.WarningAmber),
+    SubtabIconItem(R.string.ui_diag_tab_tpms, Icons.Filled.TireRepair),
+    SubtabIconItem(R.string.ui_diag_tab_climate, Icons.Filled.AcUnit),
+    SubtabIconItem(R.string.ui_diag_tab_firmware, Icons.Filled.Memory)
 )
+
+internal fun routeKeyForDiagnosticsTab(idx: Int): String = when (idx) {
+    0 -> "dtc"
+    1 -> "tires"
+    2 -> "climate"
+    else -> "firmware"
+}
 
 private fun formatScanTime(ms: Long): String {
     if (ms <= 0L) return "--"
@@ -73,45 +89,39 @@ private fun formatScanTime(ms: Long): String {
 
 @Composable
 fun DiagnosticsHubScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
     dtcRepo: DtcGuideRepository,
     onOpenLegacyDtc: () -> Unit,
     onExplainMetric: (String) -> Unit,
     onActiveScreenChanged: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DIAG_SUBTABS.forEachIndexed { idx, labelRes ->
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(
-                            when (idx) {
-                                0 -> "dtc"
-                                1 -> "tires"
-                                2 -> "climate"
-                                else -> "firmware"
-                            }
-                        )
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        if (!isLandscape) {
+            SubtabIconBar(
+                items = DIAG_SUBTABS,
+                selectedIndex = selectedTab,
+                onSelect = { idx ->
+                    onSelectTab(idx)
+                    onActiveScreenChanged(routeKeyForDiagnosticsTab(idx))
+                }
+            )
         }
 
-        when (selectedTab) {
-            0 -> DtcDiagnosticsContent(dtcRepo, onOpenLegacyDtc)
-            1 -> TiresContent()
-            2 -> ClimateContent(onExplainMetric)
-            3 -> FirmwareContent()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selectedTab) {
+                0 -> DtcDiagnosticsContent(dtcRepo, onOpenLegacyDtc)
+                1 -> TiresContent()
+                2 -> ClimateContent(onExplainMetric)
+                3 -> FirmwareContent()
+            }
         }
     }
 }
@@ -275,7 +285,7 @@ private fun DtcDiagnosticsContent(
                 cache.activeDtcs,
                 key = { "${it.ecu}-${it.rawId}-${it.flags}" }
             ) { rec ->
-                val guide = dtcRepo.lookup(rec.ecu, rec.code) ?: DtcGuideEntry(
+                val guide = dtcRepo.lookup(rec.ecu, rec.code, rec.rawId) ?: DtcGuideEntry(
                     ecu = rec.ecu,
                     code = rec.code,
                     originalTitle = rec.rawDescription.ifBlank { rec.rawId },

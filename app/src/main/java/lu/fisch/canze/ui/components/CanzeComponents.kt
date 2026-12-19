@@ -3,6 +3,8 @@ package lu.fisch.canze.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,10 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import lu.fisch.canze.R
 import lu.fisch.canze.ui.theme.CanzeTokens
 import lu.fisch.canze.ui.theme.NumericStyles
@@ -66,25 +70,43 @@ fun CanzeTopBar(
     btState: ConnectionState,
     btLabel: String,
     syncState: SyncVisualState = SyncVisualState.IDLE,
+    compact: Boolean = false,
+    centerContent: (@Composable () -> Unit)? = null,
     onBtClick: () -> Unit,
     onHelpClick: () -> Unit
 ) {
     val colors = CanzeTokens.colors
+    val dotColor = when (btState) {
+        ConnectionState.CONNECTED -> colors.ok
+        ConnectionState.CONNECTING -> colors.warn
+        ConnectionState.DISCONNECTED -> colors.critical
+    }
+
     Column {
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                titleContentColor = MaterialTheme.colorScheme.onBackground
-            ),
-            title = {
-                Column {
+        if (compact) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (centerContent != null) Modifier else Modifier.weight(1f)
+                ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
+                    if (centerContent == null && !subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
@@ -94,66 +116,269 @@ fun CanzeTopBar(
                         )
                     }
                 }
-            },
-            actions = {
-                // Compact BT status pill (Vgate iCar BT3.0)
-                val dotColor = when (btState) {
-                    ConnectionState.CONNECTED -> colors.ok
-                    ConnectionState.CONNECTING -> colors.warn
-                    ConnectionState.DISCONNECTED -> colors.critical
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
-                        .clickable(onClick = onBtClick)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (centerContent != null) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        centerContent()
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
+                            .clickable(onClick = onBtClick)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = btLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                    if (syncState != SyncVisualState.IDLE) {
+                        Spacer(Modifier.width(6.dp))
+                        val (icon, tint) = when (syncState) {
+                            SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
+                            SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
+                            SyncVisualState.OFFLINE -> Icons.Filled.CloudOff to colors.textMuted
+                            SyncVisualState.IDLE -> Icons.Filled.CloudOff to colors.textMuted
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(onClick = onHelpClick, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = stringResource(R.string.ui_help),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
+                title = {
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    // Compact BT status pill (Vgate iCar BT3.0)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
+                            .clickable(onClick = onBtClick)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = btLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Optional sync badge
+                    if (syncState != SyncVisualState.IDLE) {
+                        Spacer(Modifier.width(6.dp))
+                        val (icon, tint) = when (syncState) {
+                            SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
+                            SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
+                            SyncVisualState.OFFLINE -> Icons.Filled.CloudOff to colors.textMuted
+                            SyncVisualState.IDLE -> Icons.Filled.CloudOff to colors.textMuted
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(onClick = onHelpClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = stringResource(R.string.ui_help),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+    }
+}
+
+data class SubtabIconItem(
+    val labelRes: Int,
+    val icon: ImageVector
+)
+
+/**
+ * Ultra-compact single-row icon submenu bar for in-car screens.
+ * Unselected tabs display only their icon; the active tab expands to show icon + short label.
+ */
+@Composable
+fun SubtabIconBar(
+    items: List<SubtabIconItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    inline: Boolean = false,
+    showAllLabels: Boolean = inline
+) {
+    val colors = CanzeTokens.colors
+    val rowModifier = if (inline) {
+        modifier
+            .height(34.dp)
+            .horizontalScroll(rememberScrollState())
+    } else {
+        modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
+            .padding(horizontal = 4.dp, vertical = 3.dp)
+    }
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { idx, item ->
+            val selected = idx == selectedIndex
+            val label = stringResource(item.labelRes)
+            if (showAllLabels) {
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .let { mod ->
+                            if (selected) {
+                                mod
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            } else {
+                                mod
+                            }
+                        }
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = label,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = btLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                // Optional sync badge
-                if (syncState != SyncVisualState.IDLE) {
-                    Spacer(Modifier.width(6.dp))
-                    val (icon, tint) = when (syncState) {
-                        SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
-                        SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
-                        SyncVisualState.OFFLINE -> Icons.Filled.CloudOff to colors.textMuted
-                        SyncVisualState.IDLE -> Icons.Filled.CloudOff to colors.textMuted
-                    }
+            } else if (selected) {
+                Row(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = tint,
+                        imageVector = item.icon,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(18.dp)
                     )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-
-                IconButton(onClick = onHelpClick) {
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(width = 40.dp, height = 32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onSelect(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                        contentDescription = stringResource(R.string.ui_help),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = item.icon,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
-        )
-        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+        }
     }
 }
 

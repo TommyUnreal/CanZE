@@ -1,17 +1,27 @@
 package lu.fisch.canze.ui.screens
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,6 +46,7 @@ import lu.fisch.canze.R
 import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.bridge.ObserveCanFields
 import lu.fisch.canze.classes.Sid
+import lu.fisch.canze.telemetry.DrivingTripTracker
 import lu.fisch.canze.ui.components.BiDirectionalPowerBar
 import lu.fisch.canze.ui.components.CanzeCard
 import lu.fisch.canze.ui.components.CanzeLineChart
@@ -43,92 +55,391 @@ import lu.fisch.canze.ui.components.KeyValueRow
 import lu.fisch.canze.ui.components.LinearGaugeBar
 import lu.fisch.canze.ui.components.MetricTile
 import lu.fisch.canze.ui.components.SectionHeader
+import lu.fisch.canze.ui.components.SubtabIconBar
+import lu.fisch.canze.ui.components.SubtabIconItem
 import lu.fisch.canze.ui.theme.CanzeTokens
 import lu.fisch.canze.ui.theme.NumericStyles
 import java.util.Locale
 
-private val DRIVING_SUBTABS = listOf(
-    R.string.ui_drv_tab_overview,
-    R.string.ui_drv_tab_cockpit,
-    R.string.ui_drv_tab_consumption,
-    R.string.ui_drv_tab_range,
-    R.string.ui_drv_tab_braking,
-    R.string.ui_drv_tab_avg_speed
+private const val ZOE_REDUCTION_RATIO = 9.32
+
+internal val DRIVING_SUBTABS = listOf(
+    SubtabIconItem(R.string.ui_drv_tab_cockpit, Icons.Filled.Speed),
+    SubtabIconItem(R.string.ui_drv_tab_overview, Icons.Filled.Dashboard),
+    SubtabIconItem(R.string.ui_drv_tab_consumption, Icons.Filled.ElectricBolt),
+    SubtabIconItem(R.string.ui_drv_tab_range, Icons.Filled.Route),
+    SubtabIconItem(R.string.ui_drv_tab_braking, Icons.Filled.StopCircle),
+    SubtabIconItem(R.string.ui_drv_tab_avg_speed, Icons.Filled.Timer)
 )
 
 @Composable
 fun DrivingHubScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
     onExplainMetric: (String) -> Unit,
     onActiveScreenChanged: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val scroll = rememberScrollState()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            DRIVING_SUBTABS.take(3).forEachIndexed { idx, labelRes ->
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForDrivingTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            DRIVING_SUBTABS.drop(3).forEachIndexed { offset, labelRes ->
-                val idx = offset + 3
-                FilterChip(
-                    selected = selectedTab == idx,
-                    onClick = {
-                        selectedTab = idx
-                        onActiveScreenChanged(routeKeyForDrivingTab(idx))
-                    },
-                    label = { Text(stringResource(labelRes), maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        if (!isLandscape) {
+            SubtabIconBar(
+                items = DRIVING_SUBTABS,
+                selectedIndex = selectedTab,
+                onSelect = { idx ->
+                    onSelectTab(idx)
+                    onActiveScreenChanged(routeKeyForDrivingTab(idx))
+                }
+            )
         }
 
-        when (selectedTab) {
-            0 -> DrivingOverviewContent(onExplainMetric)
-            1 -> CockpitDashContent(onExplainMetric)
-            2 -> ConsumptionContent(onExplainMetric)
-            3 -> RangeContent(onExplainMetric)
-            4 -> BrakingContent(onExplainMetric)
-            5 -> SpeedControlContent(onExplainMetric)
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selectedTab) {
+                0 -> CockpitDashContent(onExplainMetric, isLandscape)
+                1 -> DrivingOverviewContent(onExplainMetric, isLandscape)
+                2 -> ConsumptionContent(onExplainMetric, isLandscape)
+                3 -> RangeContent(onExplainMetric, isLandscape)
+                4 -> BrakingContent(onExplainMetric, isLandscape)
+                5 -> SpeedControlContent(onExplainMetric, isLandscape)
+            }
         }
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
-private fun routeKeyForDrivingTab(idx: Int): String = when (idx) {
-    0 -> "driving"
-    1 -> "cockpit"
+internal fun routeKeyForDrivingTab(idx: Int): String = when (idx) {
+    0 -> "cockpit"
+    1 -> "driving"
     2 -> "consumption"
     3 -> "range"
     4 -> "braking"
     else -> "speedcontrol"
 }
 
+/**
+ * ZOE Q210 sign convention:
+ *   V * A / 1000.0 is negative during driving/discharge, positive during regen/charging.
+ *   We invert it so positive = power draw (odběr), negative = regen (rekuperace).
+ */
+private fun computeDrivePowerKw(hvV: Double, hvA: Double): Double {
+    return if (!hvV.isNaN() && !hvA.isNaN() && hvV.isFinite() && hvA.isFinite()) {
+        -(hvV * hvA) / 1000.0
+    } else {
+        0.0
+    }
+}
+
+private fun formatTripSubtitle(distKm: Double, movingTimeMs: Long): String {
+    val mins = (movingTimeMs / 60_000L).toInt()
+    return String.format(Locale.US, "Trip %.1f km • %d min", distKm, mins)
+}
+
 @Composable
-private fun DrivingOverviewContent(onExplainMetric: (String) -> Unit) {
+private fun CockpitDashContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
+    val fields = ObserveCanFields(
+        listOf(
+            Sid.RealSpeed, Sid.SoC, Sid.RealSoC, Sid.RangeEstimate,
+            Sid.TractionBatteryVoltage, Sid.TractionBatteryCurrent,
+            Sid.AverageConsumption, Sid.AvailableEnergy, Sid.EVC_Odometer, Sid.HvTemp
+        )
+    )
+    val tripState by DrivingTripTracker.state.collectAsState()
+    val history by CanzeFieldBridge.history.collectAsState()
+    val colors = CanzeTokens.colors
+
+    val hvV = fields[Sid.TractionBatteryVoltage]?.value ?: Double.NaN
+    val hvA = fields[Sid.TractionBatteryCurrent]?.value ?: Double.NaN
+    val drivePowerKw = computeDrivePowerKw(hvV, hvA)
+    val soc = fields[Sid.SoC]?.value ?: Double.NaN
+    val carAvg = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
+        ?: tripState.lastCarAvgConsumption
+
+    val speedText = fields[Sid.RealSpeed]?.formatInt() ?: "--"
+    val socText = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--"
+    val rangeText = fields[Sid.RangeEstimate]?.formatInt() ?: "--"
+    val powerText = if (!hvV.isNaN() && !hvA.isNaN()) String.format(Locale.US, "%+.1f", drivePowerKw) else "--"
+    val avgSpeedText = tripState.tripAvgSpeedKmh?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val tripConsText = (tripState.tripAvgConsumptionKwh100 ?: carAvg)?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val rolling1kmText = tripState.rolling1kmConsumptionKwh100?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+
+    val powerAccent = when {
+        drivePowerKw < -0.2 -> colors.ok
+        drivePowerKw > 0.2 -> colors.charge
+        else -> null
+    }
+    val socColor = when {
+        soc.isNaN() -> MaterialTheme.colorScheme.onSurface
+        soc < 15.0 -> colors.critical
+        soc < 30.0 -> colors.warn
+        else -> colors.ok
+    }
+
+    val rangePoints = tripState.tripRangeSeries.ifEmpty { history[Sid.RangeEstimate].orEmpty() }
+    val tripSubtitle = if (tripState.tripDistanceKm >= 0.05) {
+        formatTripSubtitle(tripState.tripDistanceKm, tripState.tripMovingTimeMs)
+    } else {
+        null
+    }
+
+    if (isLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1.05f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CanzeCard(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    onClick = { onExplainMetric("soc") }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                stringResource(R.string.ui_drv_speed_upper),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(speedText, style = MaterialTheme.typography.headlineLarge)
+                                Text(
+                                    " km/h",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                stringResource(R.string.ui_drv_soc_short_upper),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    socText,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = socColor
+                                )
+                                Text(
+                                    " %",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                stringResource(R.string.ui_drv_range_upper),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    rangeText,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = colors.ok
+                                )
+                                Text(
+                                    " km",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    BiDirectionalPowerBar(powerKw = drivePowerKw)
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_current_power),
+                        value = powerText,
+                        unit = "kW",
+                        modifier = Modifier.weight(1f),
+                        accentColor = powerAccent,
+                        onClick = { onExplainMetric("power") }
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_trip_avg_speed),
+                        value = avgSpeedText,
+                        unit = "km/h",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onExplainMetric("consumption") }
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_trip_avg_cons),
+                        value = tripConsText,
+                        unit = "kWh/100",
+                        modifier = Modifier.weight(1f),
+                        accentColor = colors.charge,
+                        onClick = { onExplainMetric("consumption") }
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_rolling_1km_cons),
+                        value = rolling1kmText,
+                        unit = "kWh/100",
+                        modifier = Modifier.weight(1f),
+                        accentColor = colors.warn,
+                        onClick = { onExplainMetric("consumption") }
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CanzeLineChart(
+                    title = stringResource(R.string.ui_drv_chart_range_title),
+                    subtitle = tripSubtitle,
+                    series = listOf(
+                        ChartSeries(
+                            label = stringResource(R.string.ui_chg_range),
+                            points = rangePoints,
+                            color = colors.ok,
+                            unit = "km",
+                            decimals = 0
+                        )
+                    ),
+                    heightDp = 185,
+                    compact = true,
+                    dualAxis = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CanzeCard(onClick = { onExplainMetric("soc") }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            stringResource(R.string.ui_drv_speed_upper),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(speedText, style = MaterialTheme.typography.displayMedium)
+                            Text(" km/h", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            stringResource(R.string.ui_drv_soc_short_upper),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(socText, style = MaterialTheme.typography.headlineLarge, color = socColor)
+                            Text(" %", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            stringResource(R.string.ui_drv_range_upper),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(rangeText, style = MaterialTheme.typography.displayMedium, color = colors.ok)
+                            Text(" km", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                BiDirectionalPowerBar(powerKw = drivePowerKw)
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_current_power),
+                    value = powerText,
+                    unit = "kW",
+                    modifier = Modifier.weight(1f),
+                    accentColor = powerAccent,
+                    onClick = { onExplainMetric("power") }
+                )
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_trip_avg_speed),
+                    value = avgSpeedText,
+                    unit = "km/h",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onExplainMetric("consumption") }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_trip_avg_cons),
+                    value = tripConsText,
+                    unit = "kWh/100",
+                    modifier = Modifier.weight(1f),
+                    accentColor = colors.charge,
+                    onClick = { onExplainMetric("consumption") }
+                )
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_rolling_1km_cons),
+                    value = rolling1kmText,
+                    unit = "kWh/100",
+                    modifier = Modifier.weight(1f),
+                    accentColor = colors.warn,
+                    onClick = { onExplainMetric("consumption") }
+                )
+            }
+
+            CanzeLineChart(
+                title = stringResource(R.string.ui_drv_chart_range_title),
+                subtitle = tripSubtitle,
+                series = listOf(
+                    ChartSeries(
+                        label = stringResource(R.string.ui_chg_range),
+                        points = rangePoints,
+                        color = colors.ok,
+                        unit = "km",
+                        decimals = 0
+                    )
+                ),
+                heightDp = 120,
+                compact = true,
+                dualAxis = false
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun DrivingOverviewContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
     val fields = ObserveCanFields(
         listOf(
             Sid.SoC, Sid.RealSoC, Sid.RangeEstimate, Sid.RealSpeed,
@@ -141,258 +452,379 @@ private fun DrivingOverviewContent(onExplainMetric: (String) -> Unit) {
     val soc = fields[Sid.SoC]?.value ?: Double.NaN
     val hvV = fields[Sid.TractionBatteryVoltage]?.value ?: Double.NaN
     val hvA = fields[Sid.TractionBatteryCurrent]?.value ?: Double.NaN
-    val powerKw = if (!hvV.isNaN() && !hvA.isNaN()) (hvV * hvA) / 1000.0 else 0.0
+    val drivePowerKw = computeDrivePowerKw(hvV, hvA)
 
-    // Primary hero cluster: SoC + Range + Power bar
-    CanzeCard(onClick = { onExplainMetric("soc") }) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column {
-                Text(
-                    text = stringResource(R.string.ui_drv_soc_upper),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.Bottom) {
+    val heroCard: @Composable (Modifier) -> Unit = { mod ->
+        CanzeCard(modifier = mod, onClick = { onExplainMetric("soc") }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
                     Text(
-                        text = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--",
-                        style = NumericStyles.HeroValue
+                        text = stringResource(R.string.ui_drv_soc_upper),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--",
+                            style = if (isLandscape) MaterialTheme.typography.displayMedium else NumericStyles.HeroValue
+                        )
+                        Text(
+                            text = " %",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 5.dp)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = stringResource(R.string.ui_drv_range_upper),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = " %",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        text = "${fields[Sid.RangeEstimate]?.formatInt() ?: "--"} km",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.ok
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = stringResource(R.string.ui_drv_range_upper),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${fields[Sid.RangeEstimate]?.formatInt() ?: "--"} km",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.ok
-                )
-            }
+            Spacer(Modifier.height(if (isLandscape) 6.dp else 10.dp))
+            LinearGaugeBar(
+                label = stringResource(R.string.ui_drv_usable_soc_fmt, fields[Sid.RealSoC]?.format(1) ?: "--"),
+                valueText = "${fields[Sid.AvailableEnergy]?.format(1) ?: "--"} kWh",
+                fraction = if (!soc.isNaN()) (soc / 100.0).toFloat() else 0f,
+                barColor = when {
+                    soc.isNaN() -> colors.textMuted
+                    soc < 15.0 -> colors.critical
+                    soc < 30.0 -> colors.warn
+                    else -> colors.ok
+                }
+            )
+            Spacer(Modifier.height(if (isLandscape) 8.dp else 12.dp))
+            BiDirectionalPowerBar(powerKw = drivePowerKw)
         }
-        Spacer(Modifier.height(10.dp))
-        LinearGaugeBar(
-            label = stringResource(R.string.ui_drv_usable_soc_fmt, fields[Sid.RealSoC]?.format(1) ?: "--"),
-            valueText = "${fields[Sid.AvailableEnergy]?.format(1) ?: "--"} kWh",
-            fraction = if (!soc.isNaN()) (soc / 100.0).toFloat() else 0f,
-            barColor = when {
-                soc.isNaN() -> colors.textMuted
-                soc < 15.0 -> colors.critical
-                soc < 30.0 -> colors.warn
-                else -> colors.ok
-            }
-        )
-        Spacer(Modifier.height(12.dp))
-        BiDirectionalPowerBar(powerKw = powerKw)
     }
 
-    // Compact 2x3 live telemetry grid
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(
-            label = stringResource(R.string.ui_drv_speed),
-            value = fields[Sid.RealSpeed]?.formatInt() ?: "--",
-            unit = "km/h",
-            modifier = Modifier.weight(1f),
-            onClick = { onExplainMetric("power") }
-        )
-        MetricTile(
-            label = stringResource(R.string.ui_drv_consumption),
-            value = fields[Sid.AverageConsumption]?.format(1) ?: "--",
-            unit = "kWh/100",
-            modifier = Modifier.weight(1f),
-            onClick = { onExplainMetric("consumption") }
-        )
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(
-            label = stringResource(R.string.ui_drv_battery_temp),
-            value = fields[Sid.HvTemp]?.format(1) ?: "--",
-            unit = "°C",
-            modifier = Modifier.weight(1f),
-            accentColor = colors.charge,
-            onClick = { onExplainMetric("hv_temp") }
-        )
-        MetricTile(
-            label = stringResource(R.string.ui_drv_health_soh),
-            value = fields[Sid.SOH]?.formatInt() ?: "--",
-            unit = "%",
-            modifier = Modifier.weight(1f),
-            accentColor = colors.ok,
-            onClick = { onExplainMetric("soh") }
-        )
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(
-            label = stringResource(R.string.ui_drv_pedal),
-            value = fields[Sid.Pedal]?.formatInt() ?: "--",
-            unit = "%",
-            modifier = Modifier.weight(1f),
-            onClick = { onExplainMetric("power") }
-        )
-        MetricTile(
-            label = stringResource(R.string.ui_drv_odometer),
-            value = fields[Sid.EVC_Odometer]?.formatInt() ?: "--",
-            unit = "km",
-            modifier = Modifier.weight(1f),
-            onClick = { onExplainMetric("range") }
-        )
-    }
-}
-
-@Composable
-private fun CockpitDashContent(onExplainMetric: (String) -> Unit) {
-    val fields = ObserveCanFields(
-        listOf(
-            Sid.RealSpeed, Sid.SoC, Sid.RangeEstimate,
-            Sid.TractionBatteryVoltage, Sid.TractionBatteryCurrent,
-            Sid.AverageConsumption, Sid.HvTemp
-        )
-    )
-    val hvV = fields[Sid.TractionBatteryVoltage]?.value ?: Double.NaN
-    val hvA = fields[Sid.TractionBatteryCurrent]?.value ?: Double.NaN
-    val powerKw = if (!hvV.isNaN() && !hvA.isNaN()) (hvV * hvA) / 1000.0 else 0.0
-
-    CanzeCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    if (isLandscape) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column {
-                Text(stringResource(R.string.ui_drv_speed_upper), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = fields[Sid.RealSpeed]?.formatInt() ?: "--",
-                    style = MaterialTheme.typography.displayLarge
-                )
-                Text("km/h", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            heroCard(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f), onClick = { onExplainMetric("consumption") })
+                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), accentColor = colors.charge, onClick = { onExplainMetric("hv_temp") })
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.ui_drv_range_upper), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = fields[Sid.RangeEstimate]?.formatInt() ?: "--",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = CanzeTokens.colors.ok
-                )
-                Text("km", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f), accentColor = colors.ok, onClick = { onExplainMetric("soh") })
+                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
             }
         }
-        Spacer(Modifier.height(14.dp))
-        BiDirectionalPowerBar(powerKw = powerKw)
-    }
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile("SoC", fields[Sid.SoC]?.format(1) ?: "--", "%", Modifier.weight(1f), onClick = { onExplainMetric("soc") })
-        MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh", Modifier.weight(1f), onClick = { onExplainMetric("consumption") })
-        MetricTile(stringResource(R.string.ui_drv_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), onClick = { onExplainMetric("hv_temp") })
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            heroCard(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f), onClick = { onExplainMetric("consumption") })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), accentColor = colors.charge, onClick = { onExplainMetric("hv_temp") })
+                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f), accentColor = colors.ok, onClick = { onExplainMetric("soh") })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
+            }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
 @Composable
-private fun ConsumptionContent(onExplainMetric: (String) -> Unit) {
+private fun ConsumptionContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
     val fields = ObserveCanFields(
         listOf(
             Sid.AverageConsumption, Sid.BestAverageConsumption, Sid.WorstAverageConsumption,
-            Sid.RealSpeed, Sid.MeanEffectiveTorque, Sid.TripMeterB, Sid.TripEnergyB
+            Sid.RealSpeed, Sid.TotalPositiveTorque, Sid.TotalNegativeTorque,
+            Sid.PEBTorque, Sid.MeanEffectiveTorque, Sid.TripMeterB, Sid.TripEnergyB
         )
     )
+    val tripState by DrivingTripTracker.state.collectAsState()
     val history by CanzeFieldBridge.history.collectAsState()
     val colors = CanzeTokens.colors
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(
-            label = stringResource(R.string.ui_drv_avg_consumption),
-            value = fields[Sid.AverageConsumption]?.format(1) ?: "--",
-            unit = "kWh/100km",
-            modifier = Modifier.weight(1f),
-            accentColor = colors.charge,
-            onClick = { onExplainMetric("consumption") }
-        )
-        MetricTile(
-            label = stringResource(R.string.ui_drv_wheel_torque),
-            value = fields[Sid.MeanEffectiveTorque]?.formatInt() ?: "--",
-            unit = "Nm",
-            modifier = Modifier.weight(1f),
-            onClick = { onExplainMetric("power") }
-        )
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(stringResource(R.string.ui_drv_best_avg), fields[Sid.BestAverageConsumption]?.format(1) ?: "--", "kWh", Modifier.weight(1f), accentColor = colors.ok)
-        MetricTile(stringResource(R.string.ui_drv_worst_avg), fields[Sid.WorstAverageConsumption]?.format(1) ?: "--", "kWh", Modifier.weight(1f), accentColor = colors.warn)
+    // Retain consumption values across disconnect using DrivingTripTracker fallback
+    val avgCons = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
+        ?: tripState.lastCarAvgConsumption
+    val bestCons = fields[Sid.BestAverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
+        ?: tripState.lastBestAvgConsumption
+    val worstCons = fields[Sid.WorstAverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
+        ?: tripState.lastWorstAvgConsumption
+
+    // Reliable wheel torque computation for ZOE Q210
+    val posTorque = fields[Sid.TotalPositiveTorque]?.value?.takeIf { !it.isNaN() && it.isFinite() }
+    val negTorque = fields[Sid.TotalNegativeTorque]?.value?.takeIf { !it.isNaN() && it.isFinite() }
+    val pebTorque = fields[Sid.PEBTorque]?.value?.takeIf { !it.isNaN() && it.isFinite() }
+    val meanTorque = fields[Sid.MeanEffectiveTorque]?.value?.takeIf { !it.isNaN() && it.isFinite() }
+    val wheelTorqueNm: Double? = when {
+        posTorque != null || negTorque != null -> (posTorque ?: 0.0) - (negTorque ?: 0.0)
+        pebTorque != null -> pebTorque * ZOE_REDUCTION_RATIO
+        meanTorque != null -> meanTorque * ZOE_REDUCTION_RATIO
+        else -> null
     }
 
-    CanzeLineChart(
-        title = stringResource(R.string.ui_drv_chart_speed_cons),
-        series = listOf(
-            ChartSeries(stringResource(R.string.ui_drv_speed), history[Sid.RealSpeed].orEmpty(), colors.charge, " km/h"),
-            ChartSeries(stringResource(R.string.ui_drv_consumption), history[Sid.AverageConsumption].orEmpty(), colors.warn, " kWh")
+    val avgText = avgCons?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val bestText = bestCons?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val worstText = worstCons?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val torqueText = wheelTorqueNm?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
+
+    val chart: @Composable (Int, Boolean) -> Unit = { heightDp, compact ->
+        CanzeLineChart(
+            title = stringResource(R.string.ui_drv_chart_speed_cons),
+            series = listOf(
+                ChartSeries(
+                    label = stringResource(R.string.ui_drv_speed),
+                    points = history[Sid.RealSpeed].orEmpty(),
+                    color = colors.charge,
+                    unit = "km/h",
+                    decimals = 0
+                ),
+                ChartSeries(
+                    label = stringResource(R.string.ui_drv_consumption),
+                    points = history[Sid.AverageConsumption].orEmpty(),
+                    color = colors.warn,
+                    unit = "kWh/100",
+                    decimals = 1
+                )
+            ),
+            heightDp = heightDp,
+            compact = compact,
+            dualAxis = true
         )
-    )
+    }
+
+    if (isLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_avg_consumption),
+                        value = avgText,
+                        unit = "kWh/100",
+                        modifier = Modifier.weight(1f),
+                        accentColor = colors.charge,
+                        onClick = { onExplainMetric("consumption") }
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_wheel_torque),
+                        value = torqueText,
+                        unit = "Nm",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onExplainMetric("power") }
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f), accentColor = colors.ok)
+                    MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f), accentColor = colors.warn)
+                }
+            }
+            Column(modifier = Modifier.weight(1.05f).fillMaxHeight()) {
+                chart(185, true)
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_avg_consumption),
+                    value = avgText,
+                    unit = "kWh/100km",
+                    modifier = Modifier.weight(1f),
+                    accentColor = colors.charge,
+                    onClick = { onExplainMetric("consumption") }
+                )
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_wheel_torque),
+                    value = torqueText,
+                    unit = "Nm",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onExplainMetric("power") }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f), accentColor = colors.ok)
+                MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f), accentColor = colors.warn)
+            }
+            chart(150, false)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
 }
 
 @Composable
-private fun RangeContent(onExplainMetric: (String) -> Unit) {
+private fun RangeContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
     val fields = ObserveCanFields(
         listOf(Sid.RangeEstimate, Sid.AvailableEnergy, Sid.AverageConsumption, Sid.SoC)
     )
+    val tripState by DrivingTripTracker.state.collectAsState()
     val history by CanzeFieldBridge.history.collectAsState()
     var destKmText by remember { mutableStateOf("40") }
     val carRange = fields[Sid.RangeEstimate]?.value ?: Double.NaN
     val availE = fields[Sid.AvailableEnergy]?.value ?: Double.NaN
-    val avgCons = fields[Sid.AverageConsumption]?.value ?: 15.0
+    val avgCons = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 1.0 }
+        ?: tripState.lastCarAvgConsumption
+        ?: 15.0
     val canzeRange = if (!availE.isNaN() && avgCons > 1.0) (availE / avgCons) * 100.0 else Double.NaN
     val destKm = destKmText.toDoubleOrNull() ?: 0.0
     val atDest = if (!carRange.isNaN()) carRange - destKm else Double.NaN
     val colors = CanzeTokens.colors
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(stringResource(R.string.ui_drv_car_estimate), if (!carRange.isNaN()) String.format(Locale.US, "%.0f", carRange) else "--", "km", Modifier.weight(1f), accentColor = colors.ok, onClick = { onExplainMetric("range") })
-        MetricTile(stringResource(R.string.ui_drv_canze_estimate), if (!canzeRange.isNaN()) String.format(Locale.US, "%.0f", canzeRange) else "--", "km", Modifier.weight(1f), accentColor = colors.charge, onClick = { onExplainMetric("avail_energy") })
+    val energyPoints = tripState.tripEnergySeries.ifEmpty { history[Sid.AvailableEnergy].orEmpty() }
+    val socPoints = tripState.tripSocSeries.ifEmpty { history[Sid.SoC].orEmpty() }
+    val tripSubtitle = if (tripState.tripDistanceKm >= 0.05) {
+        formatTripSubtitle(tripState.tripDistanceKm, tripState.tripMovingTimeMs)
+    } else {
+        stringResource(R.string.ui_drv_trip_history_label)
     }
 
-    CanzeCard {
-        SectionHeader(stringResource(R.string.ui_drv_dest_calc))
-        OutlinedTextField(
-            value = destKmText,
-            onValueChange = { destKmText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-            label = { Text(stringResource(R.string.ui_drv_dest_distance)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+    val chart: @Composable (Int, Boolean) -> Unit = { heightDp, compact ->
+        CanzeLineChart(
+            title = stringResource(R.string.ui_drv_avail_energy_trip),
+            subtitle = tripSubtitle,
+            series = listOf(
+                ChartSeries(
+                    label = stringResource(R.string.ui_drv_energy),
+                    points = energyPoints,
+                    color = colors.ok,
+                    unit = "kWh",
+                    yMin = 0.0,
+                    yMax = 22.0,
+                    decimals = 1
+                ),
+                ChartSeries(
+                    label = "SoC",
+                    points = socPoints,
+                    color = colors.charge,
+                    unit = "%",
+                    yMin = 0.0,
+                    yMax = 100.0,
+                    decimals = 0
+                )
+            ),
+            heightDp = heightDp,
+            compact = compact,
+            dualAxis = true,
+            leftAxisLabels = listOf("22 kWh", "11 kWh", "0 kWh"),
+            rightAxisLabels = listOf("100%", "50%", "0%")
         )
-        Spacer(Modifier.height(8.dp))
-        KeyValueRow(
-            label = stringResource(R.string.ui_drv_dest_reserve),
-            value = if (!atDest.isNaN()) String.format(Locale.US, "%.0f km", atDest) else "--",
-            valueColor = when {
-                atDest.isNaN() -> MaterialTheme.colorScheme.onSurface
-                atDest < 10.0 -> colors.critical
-                atDest < 25.0 -> colors.warn
-                else -> colors.ok
+    }
+
+    val controls: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile(
+                stringResource(R.string.ui_drv_car_estimate),
+                if (!carRange.isNaN()) String.format(Locale.US, "%.0f", carRange) else "--",
+                "km",
+                Modifier.weight(1f),
+                accentColor = colors.ok,
+                onClick = { onExplainMetric("range") }
+            )
+            MetricTile(
+                stringResource(R.string.ui_drv_canze_estimate),
+                if (!canzeRange.isNaN()) String.format(Locale.US, "%.0f", canzeRange) else "--",
+                "km",
+                Modifier.weight(1f),
+                accentColor = colors.charge,
+                onClick = { onExplainMetric("avail_energy") }
+            )
+        }
+
+        CanzeCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            SectionHeader(stringResource(R.string.ui_drv_dest_calc))
+            OutlinedTextField(
+                value = destKmText,
+                onValueChange = { destKmText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                label = { Text(stringResource(R.string.ui_drv_dest_distance)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            KeyValueRow(
+                label = stringResource(R.string.ui_drv_dest_reserve),
+                value = if (!atDest.isNaN()) String.format(Locale.US, "%.0f km", atDest) else "--",
+                valueColor = when {
+                    atDest.isNaN() -> MaterialTheme.colorScheme.onSurface
+                    atDest < 10.0 -> colors.critical
+                    atDest < 25.0 -> colors.warn
+                    else -> colors.ok
+                }
+            )
+        }
+    }
+
+    if (isLandscape) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(0.9f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                controls()
             }
-        )
+            Column(modifier = Modifier.weight(1.1f).fillMaxHeight()) {
+                chart(185, true)
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            controls()
+            chart(150, false)
+            Spacer(Modifier.height(8.dp))
+        }
     }
-
-    CanzeLineChart(
-        title = stringResource(R.string.ui_drv_avail_energy_kwh),
-        series = listOf(
-            ChartSeries(stringResource(R.string.ui_drv_energy), history[Sid.AvailableEnergy].orEmpty(), colors.ok, " kWh")
-        )
-    )
 }
 
 @Composable
-private fun BrakingContent(onExplainMetric: (String) -> Unit) {
+private fun BrakingContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
     val fields = ObserveCanFields(
         listOf(
             Sid.DriverBrakeWheel_Torque_Request,
@@ -406,41 +838,51 @@ private fun BrakingContent(onExplainMetric: (String) -> Unit) {
     val elec = fields[Sid.ElecBrakeWheelsTorqueApplied]?.value ?: 0.0
     val friction = (req - elec).coerceAtLeast(0.0)
 
-    CanzeCard {
-        SectionHeader(stringResource(R.string.ui_drv_brake_split))
-        KeyValueRow(stringResource(R.string.ui_drv_driver_request), "${fields[Sid.DriverBrakeWheel_Torque_Request]?.formatInt() ?: "--"} Nm")
-        HorizontalDivider(color = colors.borderSubtle)
-        KeyValueRow(
-            stringResource(R.string.ui_drv_elec_regen),
-            "${fields[Sid.ElecBrakeWheelsTorqueApplied]?.formatInt() ?: "--"} Nm",
-            valueColor = colors.ok
-        )
-        HorizontalDivider(color = colors.borderSubtle)
-        KeyValueRow(
-            stringResource(R.string.ui_drv_friction_brakes),
-            String.format(Locale.US, "%.0f Nm", friction),
-            valueColor = if (friction > 50.0) colors.warn else MaterialTheme.colorScheme.onSurface
-        )
-        HorizontalDivider(color = colors.borderSubtle)
-        KeyValueRow(
-            stringResource(R.string.ui_drv_hydraulic_req),
-            "${fields[Sid.HydraulicTorqueRequest]?.formatInt() ?: "--"} Nm"
-        )
-        Spacer(Modifier.height(10.dp))
-        LinearGaugeBar(
-            label = stringResource(R.string.ui_drv_regen_share),
-            valueText = if (req > 1.0) String.format(Locale.US, "%.0f %%", (elec / req * 100.0).coerceIn(0.0, 100.0)) else "--",
-            fraction = if (req > 1.0) (elec / req).toFloat().coerceIn(0f, 1f) else 0f,
-            barColor = colors.ok
-        )
-    }
-    OutlinedButton(onClick = { onExplainMetric("power") }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.ui_drv_how_regen_works))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+    ) {
+        CanzeCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 12.dp)) {
+            SectionHeader(stringResource(R.string.ui_drv_brake_split))
+            KeyValueRow(stringResource(R.string.ui_drv_driver_request), "${fields[Sid.DriverBrakeWheel_Torque_Request]?.formatInt() ?: "--"} Nm")
+            HorizontalDivider(color = colors.borderSubtle)
+            KeyValueRow(
+                stringResource(R.string.ui_drv_elec_regen),
+                "${fields[Sid.ElecBrakeWheelsTorqueApplied]?.formatInt() ?: "--"} Nm",
+                valueColor = colors.ok
+            )
+            HorizontalDivider(color = colors.borderSubtle)
+            KeyValueRow(
+                stringResource(R.string.ui_drv_friction_brakes),
+                String.format(Locale.US, "%.0f Nm", friction),
+                valueColor = if (friction > 50.0) colors.warn else MaterialTheme.colorScheme.onSurface
+            )
+            HorizontalDivider(color = colors.borderSubtle)
+            KeyValueRow(
+                stringResource(R.string.ui_drv_hydraulic_req),
+                "${fields[Sid.HydraulicTorqueRequest]?.formatInt() ?: "--"} Nm"
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearGaugeBar(
+                label = stringResource(R.string.ui_drv_regen_share),
+                valueText = if (req > 1.0) String.format(Locale.US, "%.0f %%", (elec / req * 100.0).coerceIn(0.0, 100.0)) else "--",
+                fraction = if (req > 1.0) (elec / req).toFloat().coerceIn(0f, 1f) else 0f,
+                barColor = colors.ok
+            )
+        }
+        OutlinedButton(onClick = { onExplainMetric("power") }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.ui_drv_how_regen_works))
+        }
     }
 }
 
 @Composable
-private fun SpeedControlContent(onExplainMetric: (String) -> Unit) {
+private fun SpeedControlContent(
+    onExplainMetric: (String) -> Unit,
+    isLandscape: Boolean
+) {
     val context = LocalContext.current
     val fields = ObserveCanFields(listOf(Sid.RealSpeed, Sid.EVC_Odometer))
     var startTimeMs by remember { mutableLongStateOf(0L) }
@@ -451,51 +893,59 @@ private fun SpeedControlContent(onExplainMetric: (String) -> Unit) {
     val speed = fields[Sid.RealSpeed]?.formatInt() ?: "--"
     val odo = fields[Sid.EVC_Odometer]?.value ?: Double.NaN
 
-    CanzeCard {
-        SectionHeader(stringResource(R.string.ui_drv_avg_speed_header))
-        MetricTile(stringResource(R.string.ui_drv_current_speed), speed, "km/h", modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(10.dp))
-        MetricTile(
-            stringResource(R.string.ui_drv_section_avg_speed),
-            avgSpeedText,
-            "km/h",
-            modifier = Modifier.fillMaxWidth(),
-            accentColor = CanzeTokens.colors.charge,
-            onClick = { onExplainMetric("consumption") }
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(statusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    val now = System.currentTimeMillis()
-                    if (startTimeMs == 0L) {
-                        startTimeMs = now
-                        startOdo = if (!odo.isNaN()) odo else 0.0
-                        statusText = context.getString(R.string.ui_drv_measuring_from_fmt, String.format(Locale.US, "%.1f", startOdo))
-                    } else {
-                        val hours = (now - startTimeMs) / 3_600_000.0
-                        val dist = if (!odo.isNaN()) (odo - startOdo).coerceAtLeast(0.0) else 0.0
-                        avgSpeedText = if (hours > 0.0001) String.format(Locale.US, "%.1f", dist / hours) else "--"
-                        statusText = context.getString(R.string.ui_drv_finished_dist_fmt, String.format(Locale.US, "%.2f", dist))
-                        startTimeMs = 0L
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(if (startTimeMs == 0L) stringResource(R.string.ui_drv_start) else stringResource(R.string.ui_drv_measure_stop))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+    ) {
+        CanzeCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 12.dp)) {
+            SectionHeader(stringResource(R.string.ui_drv_avg_speed_header))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_current_speed), speed, "km/h", modifier = Modifier.weight(1f))
+                MetricTile(
+                    stringResource(R.string.ui_drv_section_avg_speed),
+                    avgSpeedText,
+                    "km/h",
+                    modifier = Modifier.weight(1f),
+                    accentColor = CanzeTokens.colors.charge,
+                    onClick = { onExplainMetric("consumption") }
+                )
             }
-            OutlinedButton(
-                onClick = {
-                    startTimeMs = 0L
-                    startOdo = 0.0
-                    avgSpeedText = "--"
-                    statusText = context.getString(R.string.ui_drv_reset_done)
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(stringResource(R.string.ui_drv_reset))
+            Spacer(Modifier.height(6.dp))
+            Text(statusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        if (startTimeMs == 0L) {
+                            startTimeMs = now
+                            startOdo = if (!odo.isNaN()) odo else 0.0
+                            statusText = context.getString(R.string.ui_drv_measuring_from_fmt, String.format(Locale.US, "%.1f", startOdo))
+                        } else {
+                            val hours = (now - startTimeMs) / 3_600_000.0
+                            val dist = if (!odo.isNaN()) (odo - startOdo).coerceAtLeast(0.0) else 0.0
+                            avgSpeedText = if (hours > 0.0001) String.format(Locale.US, "%.1f", dist / hours) else "--"
+                            statusText = context.getString(R.string.ui_drv_finished_dist_fmt, String.format(Locale.US, "%.2f", dist))
+                            startTimeMs = 0L
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (startTimeMs == 0L) stringResource(R.string.ui_drv_start) else stringResource(R.string.ui_drv_measure_stop))
+                }
+                OutlinedButton(
+                    onClick = {
+                        startTimeMs = 0L
+                        startOdo = 0.0
+                        avgSpeedText = "--"
+                        statusText = context.getString(R.string.ui_drv_reset_done)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.ui_drv_reset))
+                }
             }
         }
     }

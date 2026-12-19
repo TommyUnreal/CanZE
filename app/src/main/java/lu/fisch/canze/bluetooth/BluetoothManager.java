@@ -76,6 +76,8 @@ public class BluetoothManager {
 
     private BluetoothAdapter bluetoothAdapter;
     private BluetoothSocket bluetoothSocket = null;
+    private volatile boolean connectInProgress = false;
+    private int retryAttempt = 0;
 
     public boolean isDummyMode() {
         return dummyMode;
@@ -133,13 +135,26 @@ public class BluetoothManager {
      * Creates a new Bluetooth socket from a given device
      */
     private BluetoothSocket createBluetoothSocket(BluetoothDevice device, boolean secure) throws IOException {
+        return secure
+                ? device.createRfcommSocketToServiceRecord(MY_UUID)
+                : device.createInsecureRfcommSocketToServiceRecord(MY_UUID);
+    }
+
+    /**
+     * Fallback for Vgate/ELM327 BT3.0 adapters with unreliable SDP lookup:
+     * tries direct RFCOMM channel 1 via reflection.
+     */
+    private BluetoothSocket createFallbackSocket(BluetoothDevice device, boolean secure) {
         try {
-            final Method m = device.getClass().getMethod(secure ? "createRfcommSocketToServiceRecor" : "createInsecureRfcommSocketToServiceRecord", new Class[]{UUID.class});
-            return (BluetoothSocket) m.invoke(device, MY_UUID);
+            Method m = device.getClass().getMethod(
+                    secure ? "createRfcommSocket" : "createInsecureRfcommSocket",
+                    int.class
+            );
+            return (BluetoothSocket) m.invoke(device, 1);
         } catch (Exception e) {
-            debug("Could not create RFComm Connection");
+            debug("Fallback RFCOMM ch1 socket failed: " + e.getMessage());
+            return null;
         }
-        return device.createRfcommSocketToServiceRecord(MY_UUID);
     }
 
     public void connect() {
@@ -160,12 +175,18 @@ public class BluetoothManager {
 
     private void privateConnect(final String bluetoothAddress, final boolean secure, final int retries) {
         synchronized (retryLock) {
+            if (connectInProgress) {
+                debug("BT: aborting connect (handshake already in progress ...)");
+                return;
+            }
             if (!(retryThread == null || !retryThread.isAlive())) {
                 debug("BT: aborting connect (another one is in progress ...)");
                 return;
             }
+            connectInProgress = true;
         }
 
+        try {
         if (retry) {
             // remember parameters
             connectBluetoothAddress = bluetoothAddress;
@@ -208,8 +229,18 @@ public class BluetoothManager {
 
                 try {
                     debug("Connect the socket");
-                    if (bluetoothSocket != null)
-                        bluetoothSocket.connect();
+                    if (bluetoothSocket != null) {
+                        try {
+                            bluetoothSocket.connect();
+                        } catch (IOException primaryErr) {
+                            debug("Primary SPP connect failed, trying RFCOMM ch1 fallback");
+                            closeSocketAndclearFileDescriptor();
+                            BluetoothSocket fallback = createFallbackSocket(device, secure);
+                            if (fallback == null) throw primaryErr;
+                            bluetoothSocket = fallback;
+                            bluetoothSocket.connect();
+                        }
+                    }
 
                     debug("Connect the streams");
                     // init with null
@@ -229,6 +260,7 @@ public class BluetoothManager {
 
                     // stop here and return if everything went well
                     if(inputStream != null && outputStream != null) {
+                        retryAttempt = 0;
                         debug("Connected");
                         return;
                     }
@@ -254,18 +286,20 @@ public class BluetoothManager {
 
             debug(retries + " tries left");
             if (retries != RETRIES_NONE) {
+                final long backoffMs = Math.min(10_000L, 2_000L + (retryAttempt * 1_500L));
+                retryAttempt = Math.min(retryAttempt + 1, 6);
                 // avoid thread state mismatches
                 synchronized (retryLock) {
                     if (retryThread == null || !retryThread.isAlive()) {
                         if (retryThread != null) {
                             retryThread.interrupt();
                         }
-                        debug("Starting new try");
+                        debug("Starting new try in " + backoffMs + " ms");
                         retryThread = new Thread(new Runnable() {
                             @Override
                             public void run() {
                                 try {
-                                    Thread.sleep(2 * 1000);
+                                    Thread.sleep(backoffMs);
                                 } catch (Exception e) {
                                     // ignore
                                 }
@@ -288,6 +322,11 @@ public class BluetoothManager {
                         debug("Alive: " + retryThread.isAlive());
                     }
                 }
+            }
+        }
+        } finally {
+            synchronized (retryLock) {
+                connectInProgress = false;
             }
         }
     }

@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-19
+
+### Added
+- **Compact icon submenu & landscape header**: moved subtabs for Driving, Charging, Battery, and Diagnostics into a single-row icon bar (inline with labels inside the compact landscape top bar) so screens maximize vertical space.
+- **Cockpit as default driving screen**: added live SoC, power draw, trip average speed, trip average consumption, rolling 1 km consumption, and a compact range chart.
+- **Interactive labeled charts**: upgraded `CanzeLineChart` with single/dual Y-axis labels, X-axis timestamps, and tap/drag crosshair inspection across Driving, Charging, and 12V charts; added tap selection on 96-cell and module heatmaps.
+- **Full-trip battery history & tracker (`DrivingTripTracker`)**: records full-trip `AvailableEnergy` (0–22 kWh), `SoC` (0–100%), and `RangeEstimate` series with `SharedPreferences` persistence.
+- **Telemetry web & HA panel updates**: merge trips with pauses ≤ 30 min (excluding pauses from avg speed and reconciling energy from samples), add Settings tab with places/provider/pricing, charge total cost with currency conversion & extra fee, outside temperature column, inline units/fraction consumption, and truncated note preview with hover tooltip.
+
+### Fixed
+- **Drive power sign & disconnect retention**: inverted HV power display to positive draw / negative regen on Driving screens, preserved last valid field snapshots across `NaN`/disconnects, and retained last average/best/worst consumption.
+- **Wheel torque fallback**: reads `TotalPositiveTorque - TotalNegativeTorque` with `PEBTorque` / `MeanEffectiveTorque` fallback multiplied by the ZOE reduction ratio (`9.32`).
+- **DTC dictionary lookup & `not configured`**: resolved 4-char Renault DTC prefixes via `rawId` in `DtcGuideRepository.lookup()` and added `not configured` (`B20155` / `AE0155`) details to `DCM / AE01` in `dtc_guide_cs.json`.
+
+## [2.1.5] - 2026-12-19
+
+### Fixed
+- **Active trip/charge persistence**: save active `TripChargeDetector` state to `SharedPreferences` so process kills/restarts before the idle timeout do not drop trips; finalize stale sessions when a new session starts after a long gap.
+- **Partial sample handling**: preserve non-null odometer, SoC, and energy values across partial moving samples.
+- **Trip GPS start/end capture**: actively subscribe to `LocationManager` updates (30 s / 50 m) in `TelemetryCollector` instead of relying solely on `getLastKnownLocation()`, and fill missing `endLat`/`endLon` from `fallbackEnd` when finalizing a trip.
+- **Outside temperature logging**: subscribe to `Sid.ExternalTemp` (`656.48`), persist `outsideTemp` / `avgOutsideTemp` in Room (`v2 → v3` migration), and sync to server.
+
+## [2.1.4] - 2026-12-19
+
+### Added
+- **Offline charge reconstruction**: persist battery/BMS baseline counters (`Total_kWh`, `Counter_Full`, `Counter_Partial`, latest `ChargingHist` slot) and reconcile missed charging sessions on reconnect (`BmsChargeHistoryReconciler`).
+
+## [2.1.3] - 2026-12-19
+
+### Fixed
+- **Firmware/DTC scan disconnect**: call `Device.stopPollerAndJoin()` instead of `ELM327.stopAndJoin()` in `EcuScanner` so scanning stops polling without disconnecting Vgate Bluetooth.
+
+## [2.1.2] - 2026-12-19
+
+### Fixed
+- **Vgate Bluetooth stability**: ignore unrelated `ACTION_ACL_DISCONNECTED` events, serialize reconnects with backoff, fix `createRfcommSocketToServiceRecord` typo, and add RFCOMM ch1 fallback.
+- **Connection badge & tabs**: sync `Vgate` status from `MainActivity` to Compose UI; prevent Diagnostics subtab truncation.
+- **Charging history detection**: detect DC charging via `plugConnected` + `hvPowerKw` when `chargingStatus` is missing, with a 2-min idle grace period.
+
+## [2.1.1] - 2026-12-19
+
+### Fixed
+- **Cell voltage heatmap sync**: save complete 96-cell snapshots with matching `SoC` timestamp and skip redundant empty periodic snapshots.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added

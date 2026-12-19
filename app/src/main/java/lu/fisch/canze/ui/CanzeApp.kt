@@ -43,18 +43,28 @@ import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.config.AppConfigStore
 import lu.fisch.canze.dtc.DtcGuideRepository
 import lu.fisch.canze.help.HelpRepository
+import lu.fisch.canze.telemetry.DrivingTripTracker
 import lu.fisch.canze.telemetry.LanSyncWorker
 import lu.fisch.canze.telemetry.TelemetryCollector
 import lu.fisch.canze.ui.components.CanzeTopBar
 import lu.fisch.canze.ui.components.ConnectionState
 import lu.fisch.canze.ui.components.ExplainBottomSheet
 import lu.fisch.canze.ui.components.HelpContent
+import lu.fisch.canze.ui.components.SubtabIconBar
 import lu.fisch.canze.ui.components.SyncVisualState
+import lu.fisch.canze.ui.screens.BATTERY_SUBTABS
 import lu.fisch.canze.ui.screens.BatteryHubScreen
+import lu.fisch.canze.ui.screens.CHARGING_SUBTABS
 import lu.fisch.canze.ui.screens.ChargingHubScreen
+import lu.fisch.canze.ui.screens.DIAG_SUBTABS
+import lu.fisch.canze.ui.screens.DRIVING_SUBTABS
 import lu.fisch.canze.ui.screens.DiagnosticsHubScreen
 import lu.fisch.canze.ui.screens.DrivingHubScreen
 import lu.fisch.canze.ui.screens.ToolsAndSettingsScreen
+import lu.fisch.canze.ui.screens.routeKeyForBatteryTab
+import lu.fisch.canze.ui.screens.routeKeyForChargingTab
+import lu.fisch.canze.ui.screens.routeKeyForDiagnosticsTab
+import lu.fisch.canze.ui.screens.routeKeyForDrivingTab
 import lu.fisch.canze.ui.theme.CanzeTheme
 
 private data class TopTab(
@@ -64,7 +74,7 @@ private data class TopTab(
 )
 
 private val TOP_TABS = listOf(
-    TopTab(R.string.ui_tab_driving, Icons.Filled.DirectionsCar, "driving"),
+    TopTab(R.string.ui_tab_driving, Icons.Filled.DirectionsCar, "cockpit"),
     TopTab(R.string.ui_tab_charging, Icons.Filled.EvStation, "charging"),
     TopTab(R.string.ui_tab_battery, Icons.Filled.BatteryChargingFull, "battery"),
     TopTab(R.string.ui_tab_diagnostics, Icons.Filled.Build, "dtc"),
@@ -80,6 +90,10 @@ fun CanzeApp() {
     var darkMode by remember { mutableStateOf(initialConfig.darkMode) }
     var language by remember { mutableStateOf(initialConfig.language) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var drivingTab by remember { mutableIntStateOf(0) }
+    var chargingTab by remember { mutableIntStateOf(0) }
+    var batteryTab by remember { mutableIntStateOf(0) }
+    var diagTab by remember { mutableIntStateOf(0) }
     var activeHelpKey by remember { mutableStateOf(TOP_TABS[0].defaultHelpKey) }
     var sheetContent by remember { mutableStateOf<HelpContent?>(null) }
 
@@ -91,6 +105,7 @@ fun CanzeApp() {
     LaunchedEffect(Unit) {
         CanzeFieldBridge.refreshConnectionState()
         TelemetryCollector.start(context)
+        DrivingTripTracker.start(context)
         if (initialConfig.autoSyncEnabled && initialConfig.apiKey.isNotBlank()) {
             LanSyncWorker.schedulePeriodic(context, initialConfig.wifiOnlySync)
         }
@@ -114,10 +129,70 @@ fun CanzeApp() {
             topBar = {
                 CanzeTopBar(
                     title = stringResource(TOP_TABS[selectedTab].labelRes),
-                    subtitle = "ZOE Q210 • ${initialConfig.vin}",
+                    subtitle = null,
                     btState = btState,
                     btLabel = btLabel,
                     syncState = syncState,
+                    compact = isLandscape,
+                    centerContent = if (isLandscape) {
+                        when (selectedTab) {
+                            0 -> {
+                                {
+                                    SubtabIconBar(
+                                        items = DRIVING_SUBTABS,
+                                        selectedIndex = drivingTab,
+                                        onSelect = { idx ->
+                                            drivingTab = idx
+                                            activeHelpKey = routeKeyForDrivingTab(idx)
+                                        },
+                                        inline = true
+                                    )
+                                }
+                            }
+                            1 -> {
+                                {
+                                    SubtabIconBar(
+                                        items = CHARGING_SUBTABS,
+                                        selectedIndex = chargingTab,
+                                        onSelect = { idx ->
+                                            chargingTab = idx
+                                            activeHelpKey = routeKeyForChargingTab(idx)
+                                        },
+                                        inline = true
+                                    )
+                                }
+                            }
+                            2 -> {
+                                {
+                                    SubtabIconBar(
+                                        items = BATTERY_SUBTABS,
+                                        selectedIndex = batteryTab,
+                                        onSelect = { idx ->
+                                            batteryTab = idx
+                                            activeHelpKey = routeKeyForBatteryTab(idx)
+                                        },
+                                        inline = true
+                                    )
+                                }
+                            }
+                            3 -> {
+                                {
+                                    SubtabIconBar(
+                                        items = DIAG_SUBTABS,
+                                        selectedIndex = diagTab,
+                                        onSelect = { idx ->
+                                            diagTab = idx
+                                            activeHelpKey = routeKeyForDiagnosticsTab(idx)
+                                        },
+                                        inline = true
+                                    )
+                                }
+                            }
+                            else -> null
+                        }
+                    } else {
+                        null
+                    },
                     onBtClick = { CanzeFieldBridge.reconnectBluetooth() },
                     onHelpClick = { sheetContent = helpRepo.getScreenHelp(activeHelpKey) }
                 )
@@ -130,7 +205,13 @@ fun CanzeApp() {
                                 selected = selectedTab == idx,
                                 onClick = {
                                     selectedTab = idx
-                                    activeHelpKey = tab.defaultHelpKey
+                                    activeHelpKey = when (idx) {
+                                        0 -> routeKeyForDrivingTab(drivingTab)
+                                        1 -> routeKeyForChargingTab(chargingTab)
+                                        2 -> routeKeyForBatteryTab(batteryTab)
+                                        3 -> routeKeyForDiagnosticsTab(diagTab)
+                                        else -> tab.defaultHelpKey
+                                    }
                                 },
                                 icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
                                 label = { Text(stringResource(tab.labelRes), maxLines = 1) }
@@ -155,7 +236,13 @@ fun CanzeApp() {
                                 selected = selectedTab == idx,
                                 onClick = {
                                     selectedTab = idx
-                                    activeHelpKey = tab.defaultHelpKey
+                                    activeHelpKey = when (idx) {
+                                        0 -> routeKeyForDrivingTab(drivingTab)
+                                        1 -> routeKeyForChargingTab(chargingTab)
+                                        2 -> routeKeyForBatteryTab(batteryTab)
+                                        3 -> routeKeyForDiagnosticsTab(diagTab)
+                                        else -> tab.defaultHelpKey
+                                    }
                                 },
                                 icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
                                 label = { Text(stringResource(tab.labelRes), maxLines = 1) }
@@ -167,18 +254,38 @@ fun CanzeApp() {
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     when (selectedTab) {
                         0 -> DrivingHubScreen(
+                            selectedTab = drivingTab,
+                            onSelectTab = { idx ->
+                                drivingTab = idx
+                                activeHelpKey = routeKeyForDrivingTab(idx)
+                            },
                             onExplainMetric = { key -> sheetContent = helpRepo.getMetricHelp(key) },
                             onActiveScreenChanged = { activeHelpKey = it }
                         )
                         1 -> ChargingHubScreen(
+                            selectedTab = chargingTab,
+                            onSelectTab = { idx ->
+                                chargingTab = idx
+                                activeHelpKey = routeKeyForChargingTab(idx)
+                            },
                             onExplainMetric = { key -> sheetContent = helpRepo.getMetricHelp(key) },
                             onActiveScreenChanged = { activeHelpKey = it }
                         )
                         2 -> BatteryHubScreen(
+                            selectedTab = batteryTab,
+                            onSelectTab = { idx ->
+                                batteryTab = idx
+                                activeHelpKey = routeKeyForBatteryTab(idx)
+                            },
                             onExplainMetric = { key -> sheetContent = helpRepo.getMetricHelp(key) },
                             onActiveScreenChanged = { activeHelpKey = it }
                         )
                         3 -> DiagnosticsHubScreen(
+                            selectedTab = diagTab,
+                            onSelectTab = { idx ->
+                                diagTab = idx
+                                activeHelpKey = routeKeyForDiagnosticsTab(idx)
+                            },
                             dtcRepo = dtcRepo,
                             onOpenLegacyDtc = { context.startActivity(Intent(context, DtcActivity::class.java)) },
                             onExplainMetric = { key -> sheetContent = helpRepo.getMetricHelp(key) },

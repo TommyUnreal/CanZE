@@ -12,6 +12,7 @@
 
     <!-- Common components -->
     <string name="ui_chart_waiting">Čekám na dostatek dat pro graf…</string>
+    <string name="ui_chart_tap_hint">Klepni / táhni</string>
     <string name="ui_help">Nápověda</string>
     <string name="ui_power_regen">REKUPERACE</string>
     <string name="ui_power_drive">VÝKON</string>
@@ -24,10 +25,18 @@
     <string name="ui_drv_tab_consumption">Spotřeba</string>
     <string name="ui_drv_tab_range">Dojezd</string>
     <string name="ui_drv_tab_braking">Brzdění</string>
-    <string name="ui_drv_tab_avg_speed">Prům. rychlost</string>
+    <string name="ui_drv_tab_avg_speed">Měření</string>
     <string name="ui_drv_soc_upper">STAV NABITÍ (SOC)</string>
+    <string name="ui_drv_soc_short_upper">SOC</string>
     <string name="ui_drv_range_upper">DOJEZD</string>
     <string name="ui_drv_speed_upper">RYCHLOST</string>
+    <string name="ui_drv_current_power">Aktuální odběr</string>
+    <string name="ui_drv_trip_avg_speed">Prům. rychlost</string>
+    <string name="ui_drv_trip_avg_cons">Spotřeba trip</string>
+    <string name="ui_drv_rolling_1km_cons">Poslední 1 km</string>
+    <string name="ui_drv_chart_range_title">Dojezd (km)</string>
+    <string name="ui_drv_avail_energy_trip">Dostupná energie &amp; SoC (trip)</string>
+    <string name="ui_drv_trip_history_label">Historie tripu (0–22 kWh / 0–100 %)</string>
     <string name="ui_drv_usable_soc_fmt">Uživatelské SoC (reálné %1$s %%)</string>
     <string name="ui_drv_speed">Rychlost</string>
     <string name="ui_drv_consumption">Spotřeba</string>

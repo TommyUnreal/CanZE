@@ -4,7 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +41,71 @@ object TelemetryCollector {
     private var lastSnapshotSavedMs = 0L
 
     @Volatile
+    private var lastCellSnapshotSavedMs = 0L
+
+    @Volatile
+    private var lastSnapshotSoh: Double? = null
+
+    @Volatile
     private var started = false
 
+    @Volatile
+    private var detectorStateRestored = false
+
+    @Volatile
+    private var locationUpdatesRegistered = false
+
+    @Volatile
+    private var lastFixLat: Double? = null
+
+    @Volatile
+    private var lastFixLon: Double? = null
+
+    @Volatile
+    private var lastFixMs: Long = 0L
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            lastFixLat = location.latitude
+            lastFixLon = location.longitude
+            lastFixMs = System.currentTimeMillis()
+        }
+
+        @Deprecated("Deprecated in Android API")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        override fun onProviderEnabled(provider: String) = Unit
+        override fun onProviderDisabled(provider: String) = Unit
+    }
+
     private const val SAMPLE_INTERVAL_MS = 10_000L
+    private const val LOCATION_UPDATE_INTERVAL_MS = 30_000L
+    private const val LOCATION_UPDATE_MIN_DIST_M = 50f
+    private const val LOCATION_FRESH_MS = 5 * 60_000L
     private const val SNAPSHOT_INTERVAL_MS = 5 * 60_000L
+    private const val CELL_SNAPSHOT_MIN_INTERVAL_MS = 2 * 60_000L
     private const val CORE_POLL_INTERVAL_MS = 5_000
+    private const val BMS_HIST_POLL_INTERVAL_MS = 60_000
+    private const val BASELINE_PREFS_NAME = "canze_telemetry_baseline"
+    private const val DETECTOR_STATE_PREFS_NAME = "canze_telemetry_detector_state"
+    private const val DETECTOR_STATE_KEY = "active_state_json"
+
+    private const val SID_BMS_HIST_KM_0 = "${Sid.Preamble_KM}240"
+    private const val SID_BMS_HIST_SOC_0 = "${Sid.Preamble_SOC}168"
+    private const val SID_BMS_HIST_TMP_0 = "${Sid.Preamble_TMP}96"
+    private const val SID_BMS_HIST_DUR_0 = "${Sid.Preamble_DUR}168"
+
+    @Volatile
+    private var lastBaseline: ChargeBaseline? = null
+
+    private val BMS_HIST_SIDS = listOf(
+        Sid.Total_kWh,
+        Sid.Counter_Full,
+        Sid.Counter_Partial,
+        SID_BMS_HIST_KM_0,
+        SID_BMS_HIST_SOC_0,
+        SID_BMS_HIST_TMP_0,
+        SID_BMS_HIST_DUR_0
+    )
 
     private val CORE_TELEMETRY_SIDS = listOf(
         Sid.SoC,
@@ -52,6 +116,7 @@ object TelemetryCollector {
         Sid.RealSpeed,
         Sid.AvailableEnergy,
         Sid.HvTemp,
+        Sid.ExternalTemp,
         Sid.Aux12V,
         Sid.AverageConsumption,
         Sid.ChargingStatusDisplay,
@@ -63,20 +128,39 @@ object TelemetryCollector {
 
     fun start(context: Context) {
         appContext = context.applicationContext
+        if (lastBaseline == null) {
+            lastBaseline = loadBaseline(context.applicationContext)
+        }
+        if (!detectorStateRestored) {
+            detectorStateRestored = true
+            loadDetectorState(context.applicationContext)?.let { detector.restoreState(it) }
+        }
         if (!started) {
             started = true
             CORE_TELEMETRY_SIDS.forEach { sid ->
                 CanzeFieldBridge.subscribe(sid, CORE_POLL_INTERVAL_MS)
             }
+            BMS_HIST_SIDS.forEach { sid ->
+                CanzeFieldBridge.subscribe(sid, BMS_HIST_POLL_INTERVAL_MS)
+            }
             CanzeFieldBridge.telemetryHook = { onFieldUpdated() }
-            CanzeFieldBridge.onBluetoothDisconnected = { flushActiveSessions() }
+            // Keep active charge/trip sessions open across brief Bluetooth blips;
+            // they are finalized by idle timeout or on explicit stop().
+            CanzeFieldBridge.onBluetoothDisconnected = null
+            startLocationUpdates(context.applicationContext)
+        } else if (!locationUpdatesRegistered) {
+            startLocationUpdates(context.applicationContext)
         }
     }
 
     fun stop() {
         flushActiveSessions()
+        appContext?.let { stopLocationUpdates(it) }
         if (started) {
             CORE_TELEMETRY_SIDS.forEach { sid ->
+                CanzeFieldBridge.unsubscribe(sid)
+            }
+            BMS_HIST_SIDS.forEach { sid ->
                 CanzeFieldBridge.unsubscribe(sid)
             }
             started = false
@@ -88,6 +172,7 @@ object TelemetryCollector {
     fun flushActiveSessions() {
         val ctx = appContext ?: return
         val events = detector.flushActiveSessions()
+        saveDetectorState(ctx, detector.exportState())
         if (events.finishedTrip != null || events.finishedCharge != null) {
             scope.launch {
                 val dao = TelemetryDatabase.getInstance(ctx).telemetryDao()
@@ -116,6 +201,7 @@ object TelemetryCollector {
         val powerKw = if (hvV != null && hvA != null) (hvV * hvA) / 1000.0 else null
         val availE = num(Sid.AvailableEnergy)
         val hvTemp = num(Sid.HvTemp)
+        val outsideTemp = num(Sid.ExternalTemp)
         val aux12 = num(Sid.Aux12V)
         val avgCons = num(Sid.AverageConsumption)
         val chaStatus = num(Sid.ChargingStatusDisplay)?.toInt()
@@ -130,7 +216,7 @@ object TelemetryCollector {
             timestampMs = now,
             soc = soc, realSoc = realSoc, soh = soh, odometerKm = odo,
             rangeKm = range, speedKmh = speed, powerKw = powerKw,
-            availEnergyKwh = availE, batteryTempAvg = hvTemp,
+            availEnergyKwh = availE, batteryTempAvg = hvTemp, outsideTemp = outsideTemp,
             hvVoltage = hvV, hvCurrent = hvA, aux12V = aux12,
             avgConsumptionKwh100 = avgCons,
             chargingStatus = chaStatus, plugConnected = plug,
@@ -138,6 +224,50 @@ object TelemetryCollector {
         )
 
         val loc = getLastKnownLatLon(ctx)
+        val totalKwh = num(Sid.Total_kWh)
+        val countFull = num(Sid.Counter_Full)?.toInt()
+        val countPartial = num(Sid.Counter_Partial)?.toInt()
+        val totalCount = if (countFull != null && countPartial != null) countFull + countPartial else null
+        val bmsSlot = BmsChargeSlot(
+            odometerKm = num(SID_BMS_HIST_KM_0),
+            endSoc = num(SID_BMS_HIST_SOC_0),
+            tempC = num(SID_BMS_HIST_TMP_0),
+            durationMin = num(SID_BMS_HIST_DUR_0)?.toInt()
+        ).takeIf { it.isValid }
+
+        val offlineCharge = BmsChargeHistoryReconciler.reconcile(
+            baseline = lastBaseline,
+            current = ReconcileInput(
+                timestampMs = now,
+                soc = soc,
+                availEnergyKwh = availE,
+                odometerKm = odo,
+                speedKmh = speed,
+                batteryTempAvg = hvTemp,
+                totalChargedKwh = totalKwh,
+                totalChargeCount = totalCount,
+                latestBmsSlot = bmsSlot,
+                lat = loc?.first,
+                lon = loc?.second
+            )
+        )
+
+        // Update persisted baseline whenever we have valid SoC/energy/odometer data
+        if (soc != null || availE != null || totalKwh != null) {
+            val prev = lastBaseline
+            val updated = ChargeBaseline(
+                timestampMs = now,
+                soc = soc ?: prev?.soc,
+                availEnergyKwh = availE ?: prev?.availEnergyKwh,
+                odometerKm = odo ?: prev?.odometerKm,
+                totalChargedKwh = totalKwh ?: prev?.totalChargedKwh,
+                totalChargeCount = totalCount ?: prev?.totalChargeCount,
+                lastBmsHistSignature = bmsSlot?.signature() ?: prev?.lastBmsHistSignature
+            )
+            lastBaseline = updated
+            saveBaseline(ctx, updated)
+        }
+
         val events = detector.process(
             TelemetryInput(
                 timestampMs = now,
@@ -149,20 +279,87 @@ object TelemetryCollector {
                 chargingStatus = chaStatus,
                 chargingPowerKw = chaPower,
                 lat = loc?.first,
-                lon = loc?.second
+                lon = loc?.second,
+                plugConnected = plug,
+                hvPowerKw = powerKw,
+                outsideTemp = outsideTemp
             )
         )
+        saveDetectorState(ctx, detector.exportState())
 
         scope.launch {
             val dao = TelemetryDatabase.getInstance(ctx).telemetryDao()
             dao.insertSample(sample)
+            offlineCharge?.let { dao.insertCharge(it) }
             events.finishedTrip?.let { dao.insertTrip(it) }
             events.finishedCharge?.let { dao.insertCharge(it) }
 
             if (now - lastSnapshotSavedMs >= SNAPSHOT_INTERVAL_MS && (soh != null || hvV != null)) {
-                lastSnapshotSavedMs = now
-                saveHealthSnapshot(dao, now, odo, soh, availE, aux12, emptyList())
+                val hasCells = CanzeFieldBridge.getCellVoltages96().any { !it.isNaN() && it > 1.0 && it < 5.0 }
+                val sohChanged = soh != null && soh != lastSnapshotSoh
+                if (hasCells || sohChanged || lastSnapshotSavedMs == 0L) {
+                    lastSnapshotSavedMs = now
+                    if (soh != null) lastSnapshotSoh = soh
+                    saveHealthSnapshot(dao, now, odo, soh, availE, aux12, emptyList())
+                }
             }
+        }
+    }
+
+    /**
+     * Save a 96-cell voltage snapshot directly from HeatmapCellvoltageActivity
+     * (which polls legacy CanZE fields instead of CanzeFieldBridge).
+     */
+    fun recordCellSnapshot(context: Context, cellVoltages: DoubleArray) {
+        val now = System.currentTimeMillis()
+        if (now - lastCellSnapshotSavedMs < CELL_SNAPSHOT_MIN_INTERVAL_MS) return
+        val cells = cellVoltages.filter { !it.isNaN() && it.isFinite() && it > 1.0 && it < 5.0 }
+        if (cells.size < 96) return
+
+        lastCellSnapshotSavedMs = now
+        lastSnapshotSavedMs = now
+        val ctx = context.applicationContext
+        fun num(sid: String): Double? = CanzeFieldBridge.getDouble(sid).takeIf { !it.isNaN() && it.isFinite() }
+        val odo = num(Sid.EVC_Odometer)
+        val soh = num(Sid.SOH)
+        val availE = num(Sid.AvailableEnergy)
+        val aux12 = num(Sid.Aux12V)
+        val soc = num(Sid.SoC)
+        val realSoc = num(Sid.RealSoC)
+        if (soh != null) lastSnapshotSoh = soh
+
+        scope.launch {
+            val dao = TelemetryDatabase.getInstance(ctx).telemetryDao()
+            if (soc != null) {
+                dao.insertSample(
+                    TelemetrySampleEntity(
+                        id = UUID.randomUUID().toString(),
+                        timestampMs = now,
+                        soc = soc, realSoc = realSoc, soh = soh, odometerKm = odo,
+                        rangeKm = num(Sid.RangeEstimate), speedKmh = num(Sid.RealSpeed),
+                        powerKw = null, availEnergyKwh = availE,
+                        batteryTempAvg = num(Sid.HvTemp),
+                        hvVoltage = num(Sid.TractionBatteryVoltage),
+                        hvCurrent = num(Sid.TractionBatteryCurrent),
+                        aux12V = aux12,
+                        avgConsumptionKwh100 = num(Sid.AverageConsumption),
+                        chargingStatus = num(Sid.ChargingStatusDisplay)?.toInt(),
+                        plugConnected = num(Sid.PlugConnected)?.toInt(),
+                        chargingPowerKw = num(Sid.ChargingPower),
+                        synced = false
+                    )
+                )
+            }
+            saveHealthSnapshot(
+                dao = dao,
+                now = now,
+                odo = odo,
+                soh = soh,
+                availE = availE,
+                aux12 = aux12,
+                activeDtcs = emptyList(),
+                explicitCells = cells
+            )
         }
     }
 
@@ -185,7 +382,64 @@ object TelemetryCollector {
     }
 
     @SuppressLint("MissingPermission")
+    private fun startLocationUpdates(context: Context) {
+        if (locationUpdatesRegistered) return
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
+        try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+            var registeredAny = false
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                runCatching {
+                    lm.requestLocationUpdates(
+                        LocationManager.NETWORK_PROVIDER,
+                        LOCATION_UPDATE_INTERVAL_MS,
+                        LOCATION_UPDATE_MIN_DIST_M,
+                        locationListener,
+                        Looper.getMainLooper()
+                    )
+                    registeredAny = true
+                }
+            }
+            if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                runCatching {
+                    lm.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER,
+                        LOCATION_UPDATE_INTERVAL_MS,
+                        LOCATION_UPDATE_MIN_DIST_M,
+                        locationListener,
+                        Looper.getMainLooper()
+                    )
+                    registeredAny = true
+                }
+            }
+            locationUpdatesRegistered = registeredAny
+        } catch (_: Exception) {
+            locationUpdatesRegistered = false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopLocationUpdates(context: Context) {
+        if (!locationUpdatesRegistered) return
+        try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            lm?.removeUpdates(locationListener)
+        } catch (_: Exception) {
+        } finally {
+            locationUpdatesRegistered = false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun getLastKnownLatLon(context: Context): Pair<Double, Double>? {
+        val now = System.currentTimeMillis()
+        val cachedLat = lastFixLat
+        val cachedLon = lastFixLon
+        if (cachedLat != null && cachedLon != null && (now - lastFixMs) <= LOCATION_FRESH_MS) {
+            return cachedLat to cachedLon
+        }
         val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!hasFine && !hasCoarse) return null
@@ -195,9 +449,66 @@ object TelemetryCollector {
             val best = providers
                 .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
                 .maxByOrNull { it.time }
-            if (best != null) best.latitude to best.longitude else null
+            if (best != null) {
+                lastFixLat = best.latitude
+                lastFixLon = best.longitude
+                lastFixMs = best.time
+                best.latitude to best.longitude
+            } else {
+                null
+            }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun loadBaseline(context: Context): ChargeBaseline? {
+        val prefs = context.getSharedPreferences(BASELINE_PREFS_NAME, Context.MODE_PRIVATE)
+        val ts = prefs.getLong("timestamp_ms", 0L)
+        if (ts <= 0L) return null
+        fun optDouble(key: String): Double? =
+            if (prefs.contains(key)) prefs.getFloat(key, Float.NaN).toDouble().takeIf { it.isFinite() } else null
+        fun optInt(key: String): Int? =
+            if (prefs.contains(key)) prefs.getInt(key, 0) else null
+        return ChargeBaseline(
+            timestampMs = ts,
+            soc = optDouble("soc"),
+            availEnergyKwh = optDouble("avail_energy_kwh"),
+            odometerKm = optDouble("odometer_km"),
+            totalChargedKwh = optDouble("total_charged_kwh"),
+            totalChargeCount = optInt("total_charge_count"),
+            lastBmsHistSignature = prefs.getString("last_bms_sig", null)
+        )
+    }
+
+    private fun saveBaseline(context: Context, baseline: ChargeBaseline) {
+        val editor = context.getSharedPreferences(BASELINE_PREFS_NAME, Context.MODE_PRIVATE).edit()
+        editor.putLong("timestamp_ms", baseline.timestampMs)
+        baseline.soc?.let { editor.putFloat("soc", it.toFloat()) }
+        baseline.availEnergyKwh?.let { editor.putFloat("avail_energy_kwh", it.toFloat()) }
+        baseline.odometerKm?.let { editor.putFloat("odometer_km", it.toFloat()) }
+        baseline.totalChargedKwh?.let { editor.putFloat("total_charged_kwh", it.toFloat()) }
+        baseline.totalChargeCount?.let { editor.putInt("total_charge_count", it) }
+        baseline.lastBmsHistSignature?.let { editor.putString("last_bms_sig", it) }
+        editor.apply()
+    }
+
+    private fun loadDetectorState(context: Context): TripChargeDetector.ActiveDetectorState? {
+        val prefs = context.getSharedPreferences(DETECTOR_STATE_PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(DETECTOR_STATE_KEY, null) ?: return null
+        return runCatching {
+            json.decodeFromString<TripChargeDetector.ActiveDetectorState>(raw)
+        }.getOrNull()
+    }
+
+    private fun saveDetectorState(context: Context, state: TripChargeDetector.ActiveDetectorState) {
+        val prefs = context.getSharedPreferences(DETECTOR_STATE_PREFS_NAME, Context.MODE_PRIVATE)
+        if (state.activeTripStart == null && state.activeChargeStart == null) {
+            prefs.edit().remove(DETECTOR_STATE_KEY).apply()
+        } else {
+            runCatching { json.encodeToString(state) }.getOrNull()?.let { encoded ->
+                prefs.edit().putString(DETECTOR_STATE_KEY, encoded).apply()
+            }
         }
     }
 
@@ -208,9 +519,10 @@ object TelemetryCollector {
         soh: Double?,
         availE: Double?,
         aux12: Double?,
-        activeDtcs: List<ActiveDtcDto>
+        activeDtcs: List<ActiveDtcDto>,
+        explicitCells: List<Double>? = null
     ) {
-        val cells = CanzeFieldBridge.getCellVoltages96().filter { !it.isNaN() && it > 1.0 && it < 5.0 }
+        val cells = explicitCells ?: CanzeFieldBridge.getCellVoltages96().filter { !it.isNaN() && it > 1.0 && it < 5.0 }
         val temps = CanzeFieldBridge.getModuleTemps12().filter { !it.isNaN() && it > -40.0 && it < 90.0 }
         val minV = cells.minOrNull()
         val maxV = cells.maxOrNull()
