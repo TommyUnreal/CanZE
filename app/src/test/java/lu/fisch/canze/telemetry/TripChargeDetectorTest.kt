@@ -185,4 +185,23 @@ class TripChargeDetectorTest {
         assertEquals(49.5789, trip.endLat!!, 0.0001)
         assertEquals(13.4219, trip.endLon!!, 0.0001)
     }
+
+    @Test
+    fun preservesChargeStartAndEndAcrossPartialNullSamples() {
+        val detector = TripChargeDetector()
+        val t0 = 50_000_000L
+
+        // First charging sample missing soc & odometer
+        detector.process(TelemetryInput(t0, 0.0, null, null, 5.0, 16.0, 3, 10.0, plugConnected = 1))
+        detector.process(TelemetryInput(t0 + 60_000, 0.0, 44210.0, 30.0, 6.0, 17.0, 3, 10.0, plugConnected = 1))
+        detector.process(TelemetryInput(t0 + 180_000, 0.0, 44210.0, 55.0, 10.0, 18.0, 3, 10.0, plugConnected = 1))
+        // Final charging sample with null soc/availEnergy
+        detector.process(TelemetryInput(t0 + 190_000, 0.0, null, null, null, 18.0, 3, 8.0, plugConnected = 1))
+
+        val charge = detector.flushActiveSessions().finishedCharge
+        assertNotNull(charge)
+        assertEquals(30.0, charge!!.startSoc, 0.01)
+        assertEquals(55.0, charge.endSoc, 0.01)
+        assertEquals(5.0, charge.chargedKwh, 0.01)
+    }
 }

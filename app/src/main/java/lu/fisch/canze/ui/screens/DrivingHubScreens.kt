@@ -834,9 +834,9 @@ private fun BrakingContent(
         )
     )
     val colors = CanzeTokens.colors
-    val req = fields[Sid.DriverBrakeWheel_Torque_Request]?.value ?: 0.0
-    val elec = fields[Sid.ElecBrakeWheelsTorqueApplied]?.value ?: 0.0
-    val friction = (req - elec).coerceAtLeast(0.0)
+    val req = fields[Sid.DriverBrakeWheel_Torque_Request]?.takeIf { it.isValid }?.value
+    val elec = fields[Sid.ElecBrakeWheelsTorqueApplied]?.takeIf { it.isValid }?.value
+    val friction = if (req != null && elec != null) (req - elec).coerceAtLeast(0.0) else null
 
     Column(
         modifier = Modifier
@@ -856,8 +856,8 @@ private fun BrakingContent(
             HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(
                 stringResource(R.string.ui_drv_friction_brakes),
-                String.format(Locale.US, "%.0f Nm", friction),
-                valueColor = if (friction > 50.0) colors.warn else MaterialTheme.colorScheme.onSurface
+                if (friction != null) String.format(Locale.US, "%.0f Nm", friction) else "--",
+                valueColor = if (friction != null && friction > 50.0) colors.warn else MaterialTheme.colorScheme.onSurface
             )
             HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(
@@ -867,8 +867,8 @@ private fun BrakingContent(
             Spacer(Modifier.height(8.dp))
             LinearGaugeBar(
                 label = stringResource(R.string.ui_drv_regen_share),
-                valueText = if (req > 1.0) String.format(Locale.US, "%.0f %%", (elec / req * 100.0).coerceIn(0.0, 100.0)) else "--",
-                fraction = if (req > 1.0) (elec / req).toFloat().coerceIn(0f, 1f) else 0f,
+                valueText = if (req != null && elec != null && req > 1.0) String.format(Locale.US, "%.0f %%", (elec / req * 100.0).coerceIn(0.0, 100.0)) else "--",
+                fraction = if (req != null && elec != null && req > 1.0) (elec / req).toFloat().coerceIn(0f, 1f) else 0f,
                 barColor = colors.ok
             )
         }

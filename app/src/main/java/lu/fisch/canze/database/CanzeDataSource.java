@@ -116,8 +116,7 @@ public class CanzeDataSource implements FieldListener {
     public void cleanUp() {
         try {
             long limit = Calendar.getInstance().getTimeInMillis() - LIMIT;
-            Cursor c = database.rawQuery("DELETE FROM data WHERE moment<" + limit, null);
-            c.close();
+            database.delete("data", "moment < ?", new String[]{String.valueOf(limit)});
         } catch (Exception e) {
             // do nothing
         }
@@ -134,8 +133,7 @@ public class CanzeDataSource implements FieldListener {
 
     public void delete(String sid, long moment) {
         try {
-            Cursor c = database.rawQuery("DELETE FROM data WHERE sid='" + sid + "' AND moment='" + moment + "'", null);
-            c.close();
+            database.delete("data", "sid = ? AND moment = ?", new String[]{sid, String.valueOf(moment)});
         } catch (Exception e) {
             // do nothing
         }

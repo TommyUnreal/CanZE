@@ -183,6 +183,11 @@ class DrivingTripEngine {
                 tripLastUpdateMs = now,
                 lastMovingMs = now
             )
+        } else if (working.tripActive && (isCharging || idleTooLong)) {
+            working = working.copy(
+                tripActive = false,
+                tripLastUpdateMs = now
+            )
         } else if (working.tripActive) {
             // Keep trip timestamp updated while parked briefly so dtMs stays bounded on resume
             working = working.copy(tripLastUpdateMs = now)
@@ -196,17 +201,17 @@ class DrivingTripEngine {
         }
 
         // Derive trip average consumption (prefer AvailEnergy delta once >= 0.3 kWh, else integrated HV energy)
-        val availDelta = if (working.startAvailEnergyKwh != null && input.availEnergyKwh.isFiniteNonNull()) {
-            working.startAvailEnergyKwh - input.availEnergyKwh!!
-        } else {
-            null
-        }
-        val effectiveEnergyUsed = if (availDelta != null && kotlin.math.abs(availDelta) >= 0.3) {
-            availDelta
-        } else {
-            working.tripEnergyUsedKwh
-        }
-        val tripAvgCons = if (working.tripDistanceKm >= MIN_AVG_CONS_DIST_KM) {
+        val tripAvgCons = if (!isCharging && working.tripActive && working.tripDistanceKm >= MIN_AVG_CONS_DIST_KM) {
+            val availDelta = if (working.startAvailEnergyKwh != null && input.availEnergyKwh.isFiniteNonNull()) {
+                working.startAvailEnergyKwh - input.availEnergyKwh!!
+            } else {
+                null
+            }
+            val effectiveEnergyUsed = if (availDelta != null && kotlin.math.abs(availDelta) >= 0.3) {
+                availDelta
+            } else {
+                working.tripEnergyUsedKwh
+            }
             ((effectiveEnergyUsed / working.tripDistanceKm) * 100.0).coerceIn(-50.0, 99.9)
         } else {
             working.tripAvgConsumptionKwh100
@@ -222,7 +227,7 @@ class DrivingTripEngine {
         val socChanged = socVal != null && (working.tripSocSeries.lastOrNull()?.value?.let { kotlin.math.abs(it - socVal) >= 0.1 } ?: true)
         val rangeChanged = rangeVal != null && (working.tripRangeSeries.lastOrNull()?.value?.let { kotlin.math.abs(it - rangeVal) >= 0.5 } ?: true)
 
-        val shouldRecordSeries = (working.tripActive || working.tripEnergySeries.isEmpty()) &&
+        val shouldRecordSeries = !isCharging && (working.tripActive || working.tripEnergySeries.isEmpty()) &&
             (timeElapsed || energyChanged || socChanged || rangeChanged)
 
         var eSeries = working.tripEnergySeries
@@ -338,6 +343,8 @@ object DrivingTripTracker {
     @Volatile
     private var lastPersistedMs = 0L
 
+    private val engineLock = Any()
+
     private val extraSids = listOf(
         Sid.BestAverageConsumption,
         Sid.WorstAverageConsumption
@@ -349,7 +356,9 @@ object DrivingTripTracker {
         if (!started) {
             started = true
             loadFromPrefs(ctx)?.let {
-                engine.restore(it)
+                synchronized(engineLock) {
+                    engine.restore(it)
+                }
                 _state.value = it
             }
             extraSids.forEach { sid ->
@@ -360,9 +369,12 @@ object DrivingTripTracker {
     }
 
     fun resetTrip() {
-        val next = engine.resetTrip()
+        val (next, persisted) = synchronized(engineLock) {
+            val reset = engine.resetTrip()
+            reset to engine.exportForPersistence()
+        }
         _state.value = next
-        appContext?.let { saveToPrefs(it, engine.exportForPersistence()) }
+        appContext?.let { saveToPrefs(it, persisted) }
     }
 
     private fun onFieldUpdated() {
@@ -373,28 +385,32 @@ object DrivingTripTracker {
 
         fun num(sid: String): Double? = CanzeFieldBridge.getDouble(sid).takeIf { !it.isNaN() && it.isFinite() }
 
-        val updated = engine.process(
-            DrivingSampleInput(
-                timestampMs = now,
-                speedKmh = num(Sid.RealSpeed),
-                hvVoltage = num(Sid.TractionBatteryVoltage),
-                hvCurrent = num(Sid.TractionBatteryCurrent),
-                availEnergyKwh = num(Sid.AvailableEnergy),
-                soc = num(Sid.SoC),
-                rangeKm = num(Sid.RangeEstimate),
-                carAvgConsumption = num(Sid.AverageConsumption),
-                bestAvgConsumption = num(Sid.BestAverageConsumption),
-                worstAvgConsumption = num(Sid.WorstAverageConsumption),
-                chargingStatus = num(Sid.ChargingStatusDisplay)?.toInt(),
-                plugConnected = num(Sid.PlugConnected)?.toInt(),
-                chargingPowerKw = num(Sid.ChargingPower)
-            )
+        val input = DrivingSampleInput(
+            timestampMs = now,
+            speedKmh = num(Sid.RealSpeed),
+            hvVoltage = num(Sid.TractionBatteryVoltage),
+            hvCurrent = num(Sid.TractionBatteryCurrent),
+            availEnergyKwh = num(Sid.AvailableEnergy),
+            soc = num(Sid.SoC),
+            rangeKm = num(Sid.RangeEstimate),
+            carAvgConsumption = num(Sid.AverageConsumption),
+            bestAvgConsumption = num(Sid.BestAverageConsumption),
+            worstAvgConsumption = num(Sid.WorstAverageConsumption),
+            chargingStatus = num(Sid.ChargingStatusDisplay)?.toInt(),
+            plugConnected = num(Sid.PlugConnected)?.toInt(),
+            chargingPowerKw = num(Sid.ChargingPower)
         )
+        val shouldPersist = now - lastPersistedMs >= PERSIST_THROTTLE_MS
+        val (updated, persisted) = synchronized(engineLock) {
+            val next = engine.process(input)
+            val snap = if (shouldPersist) engine.exportForPersistence() else null
+            next to snap
+        }
         _state.value = updated
 
-        if (now - lastPersistedMs >= PERSIST_THROTTLE_MS) {
+        if (persisted != null) {
             lastPersistedMs = now
-            saveToPrefs(ctx, engine.exportForPersistence())
+            saveToPrefs(ctx, persisted)
         }
     }
 

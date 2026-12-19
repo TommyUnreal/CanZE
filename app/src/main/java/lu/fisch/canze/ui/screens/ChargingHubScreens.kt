@@ -117,8 +117,8 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
     )
     val colors = CanzeTokens.colors
     val soc = fields[Sid.SoC]?.value ?: Double.NaN
-    val chaStatus = fields[Sid.ChargingStatusDisplay]?.value?.toInt() ?: -1
-    val plug = fields[Sid.PlugConnected]?.value?.toInt() ?: 0
+    val chaStatus = fields[Sid.ChargingStatusDisplay]?.takeIf { it.isValid }?.value?.toInt() ?: -1
+    val plug = fields[Sid.PlugConnected]?.takeIf { it.isValid }?.value?.toInt() ?: 0
     val statusLabel = when (chaStatus) {
         0 -> stringResource(R.string.ui_chg_status_not_charging)
         1 -> stringResource(R.string.ui_chg_status_waiting_scheduled)
@@ -172,7 +172,9 @@ private fun ChargingPredictionContent(onExplainMetric: (String) -> Unit) {
         listOf(Sid.SoC, Sid.AvailableEnergy, Sid.ChargingPower, Sid.AvailableChargingPower, Sid.HvTemp)
     )
     val soc = fields[Sid.SoC]?.value ?: Double.NaN
-    val pwr = (fields[Sid.ChargingPower]?.value ?: fields[Sid.AvailableChargingPower]?.value ?: 0.0).coerceAtLeast(0.0)
+    val pwr = (fields[Sid.ChargingPower]?.takeIf { it.isValid }?.value
+        ?: fields[Sid.AvailableChargingPower]?.takeIf { it.isValid }?.value
+        ?: 0.0).coerceAtLeast(0.0)
     val targetCapacityKwh = 22.0
     val targets = listOf(50, 70, 80, 90, 100)
 

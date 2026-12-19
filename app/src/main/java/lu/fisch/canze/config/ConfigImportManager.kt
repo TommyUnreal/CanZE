@@ -3,6 +3,7 @@ package lu.fisch.canze.config
 import android.content.Context
 import kotlinx.serialization.json.Json
 import lu.fisch.canze.activities.MainActivity
+import lu.fisch.canze.activities.SettingsActivity
 import java.io.File
 
 sealed class ConfigImportResult {
@@ -44,13 +45,13 @@ object ConfigImportManager {
         val legacyPrefs = context.getSharedPreferences(MainActivity.PREFERENCES_FILE, Context.MODE_PRIVATE)
         val editor = legacyPrefs.edit()
         if (parsed.btDeviceAddress.isNotBlank()) {
-            editor.putString("deviceAddress", parsed.btDeviceAddress)
+            editor.putString(SettingsActivity.SETTING_DEVICE_ADDRESS, parsed.btDeviceAddress)
         }
         if (parsed.btDeviceName.isNotBlank()) {
-            editor.putString("deviceName", parsed.btDeviceName)
+            editor.putString(SettingsActivity.SETTING_DEVICE_NAME, parsed.btDeviceName)
         }
         if (parsed.carModel.equals("ZOE_Q210", ignoreCase = true)) {
-            editor.putString("car", "1") // ZOE Q210 in CanZE
+            editor.putInt(SettingsActivity.SETTING_CAR_MODEL, MainActivity.CAR_ZOE_Q210.toInt())
         }
         editor.apply()
 

@@ -118,15 +118,16 @@ object EcuScanner {
                                 val displayCode = Dtcs.getInstance().getDisplayCodeById(rawId) ?: rawId
                                 val desc = Dtcs.getInstance().getDescriptionById(rawId) ?: ""
                                 val flagDesc = Dtcs.getInstance().getFlagDescription(flags) ?: ""
-                                found.add(
-                                    ScannedDtcRecord(
-                                        ecu = ecu.mnemonic ?: "ECU",
-                                        code = displayCode,
-                                        rawId = rawId,
-                                        flags = flagDesc,
-                                        rawDescription = desc
-                                    )
+                                val record = ScannedDtcRecord(
+                                    ecu = ecu.mnemonic ?: "ECU",
+                                    code = displayCode,
+                                    rawId = rawId,
+                                    flags = flagDesc,
+                                    rawDescription = desc
                                 )
+                                if (found.none { it.ecu == record.ecu && it.rawId == record.rawId && it.flags == record.flags }) {
+                                    found.add(record)
+                                }
                             }
                         } catch (_: Exception) {
                         }
@@ -286,9 +287,10 @@ object EcuScanner {
         try {
             Frames.getInstance().load()
             Fields.getInstance().load()
-            MainActivity.device?.initConnection()
+            MainActivity.device?.clearAllFields()
             MainActivity.getInstance()?.registerApplicationFields()
             CanzeFieldBridge.resubscribeAll()
+            MainActivity.device?.initConnection()
         } catch (_: Exception) {
         }
     }

@@ -30,16 +30,16 @@ import androidx.annotation.NonNull;
 import lu.fisch.canze.activities.MainActivity;
 import lu.fisch.canze.interfaces.FieldListener;
 
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * @author robertfisch
  */
 public class Field {
 
-    final ArrayList<FieldListener> fieldListeners = new ArrayList<>();
+    final CopyOnWriteArrayList<FieldListener> fieldListeners = new CopyOnWriteArrayList<>();
 
     private final String sid;
     private Frame frame;
@@ -216,16 +216,13 @@ public class Field {
         // this is the only part where cloning is used. Therefor we don't need to worry
         // about cloned frames in the complex frame / field interaction, esp in the Device Class
         if (!async) {
-            for (int i = 0; i < fieldListeners.size(); i++) {
-                FieldListener fieldListener = fieldListeners.get(i);
+            for (FieldListener fieldListener : fieldListeners) {
                 if (fieldListener != null) fieldListener.onFieldUpdateEvent(this.fieldClone());
             }
         } else {
             // clone the frame to make sure modifications in other threads will not interfere
             // note though that async updating is currently never used
-            final Field clone = this.fieldClone();
-            for (int i = 0; i < fieldListeners.size(); i++) {
-                final FieldListener fieldListener = fieldListeners.get(i);
+            for (FieldListener fieldListener : fieldListeners) {
                 final Field fieldClone = this.fieldClone();
                 if (fieldListener != null) {
                     (new Thread(new Runnable() {

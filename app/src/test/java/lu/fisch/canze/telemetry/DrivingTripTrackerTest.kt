@@ -178,4 +178,50 @@ class DrivingTripTrackerTest {
         assertEquals(1, newTrip.tripEnergySeries.size)
         assertEquals(17.0, newTrip.lastCarAvgConsumption!!, 0.001)
     }
+
+    @Test
+    fun chargingClearsTripActiveAndDoesNotCorruptConsumptionOrSeries() {
+        val engine = DrivingTripEngine()
+        val t0 = 5_000_000L
+
+        // Drive ~0.33 km with energy dropping 10.0 -> 9.6 kWh
+        for (i in 0..20) {
+            val energy = if (i < 10) 10.0 else 9.6
+            engine.process(
+                DrivingSampleInput(
+                    timestampMs = t0 + i * 1_000L,
+                    speedKmh = 60.0,
+                    hvVoltage = 400.0,
+                    hvCurrent = -25.0,
+                    availEnergyKwh = energy,
+                    soc = 50.0 - i * 0.1,
+                    rangeKm = 60.0
+                )
+            )
+        }
+        val beforeCharge = engine.getState()
+        val seriesSizeBefore = beforeCharge.tripEnergySeries.size
+        val consBefore = beforeCharge.tripAvgConsumptionKwh100!!
+        assertTrue(beforeCharge.tripActive)
+        assertTrue(consBefore > 0.0)
+
+        // Start charging with energy rising well above trip start
+        val duringCharge = engine.process(
+            DrivingSampleInput(
+                timestampMs = t0 + 30_000L,
+                speedKmh = 0.0,
+                hvVoltage = 400.0,
+                hvCurrent = 25.0,
+                availEnergyKwh = 15.0,
+                soc = 75.0,
+                rangeKm = 90.0,
+                chargingStatus = 3,
+                plugConnected = 1,
+                chargingPowerKw = 11.0
+            )
+        )
+        assertTrue(!duringCharge.tripActive)
+        assertEquals(consBefore, duringCharge.tripAvgConsumptionKwh100!!, 0.001)
+        assertEquals(seriesSizeBefore, duringCharge.tripEnergySeries.size)
+    }
 }

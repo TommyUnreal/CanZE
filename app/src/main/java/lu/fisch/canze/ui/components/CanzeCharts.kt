@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -330,6 +331,9 @@ fun CanzeLineChart(
                     }
                 }
 
+                val currentMinTs by rememberUpdatedState(minTs)
+                val currentTsSpan by rememberUpdatedState(tsSpan)
+
                 // Plot canvas with tap & horizontal drag inspection
                 Canvas(
                     modifier = Modifier
@@ -338,14 +342,14 @@ fun CanzeLineChart(
                         .onSizeChanged { size ->
                             plotWidthPx = size.width.toFloat().coerceAtLeast(1f)
                         }
-                        .pointerInput(validSeries, minTs, tsSpan) {
+                        .pointerInput(Unit) {
                             detectTapGestures(
                                 onDoubleTap = { selectedTs = null },
                                 onTap = { offset ->
                                     val frac = (offset.x / plotWidthPx).coerceIn(0f, 1f)
-                                    val tappedTs = minTs + (frac * tsSpan).toLong()
+                                    val tappedTs = currentMinTs + (frac * currentTsSpan).toLong()
                                     val current = selectedTs
-                                    if (current != null && abs(tappedTs - current) <= (tsSpan * 0.04).toLong()) {
+                                    if (current != null && abs(tappedTs - current) <= (currentTsSpan * 0.04).toLong()) {
                                         selectedTs = null
                                     } else {
                                         selectedTs = tappedTs
@@ -353,12 +357,12 @@ fun CanzeLineChart(
                                 }
                             )
                         }
-                        .pointerInput(validSeries, minTs, tsSpan) {
+                        .pointerInput(Unit) {
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, _ ->
                                     change.consume()
                                     val frac = (change.position.x / plotWidthPx).coerceIn(0f, 1f)
-                                    selectedTs = minTs + (frac * tsSpan).toLong()
+                                    selectedTs = currentMinTs + (frac * currentTsSpan).toLong()
                                 }
                             )
                         }

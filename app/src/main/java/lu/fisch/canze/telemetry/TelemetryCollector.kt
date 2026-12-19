@@ -28,6 +28,7 @@ import java.util.UUID
 object TelemetryCollector {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stateLock = Any()
     private val detector = TripChargeDetector()
     private val json = Json { encodeDefaults = true }
 
@@ -128,12 +129,14 @@ object TelemetryCollector {
 
     fun start(context: Context) {
         appContext = context.applicationContext
-        if (lastBaseline == null) {
-            lastBaseline = loadBaseline(context.applicationContext)
-        }
-        if (!detectorStateRestored) {
-            detectorStateRestored = true
-            loadDetectorState(context.applicationContext)?.let { detector.restoreState(it) }
+        synchronized(stateLock) {
+            if (lastBaseline == null) {
+                lastBaseline = loadBaseline(context.applicationContext)
+            }
+            if (!detectorStateRestored) {
+                detectorStateRestored = true
+                loadDetectorState(context.applicationContext)?.let { detector.restoreState(it) }
+            }
         }
         if (!started) {
             started = true
@@ -171,8 +174,10 @@ object TelemetryCollector {
 
     fun flushActiveSessions() {
         val ctx = appContext ?: return
-        val events = detector.flushActiveSessions()
-        saveDetectorState(ctx, detector.exportState())
+        val (events, stateSnap) = synchronized(stateLock) {
+            detector.flushActiveSessions() to detector.exportState()
+        }
+        saveDetectorState(ctx, stateSnap)
         if (events.finishedTrip != null || events.finishedCharge != null) {
             scope.launch {
                 val dao = TelemetryDatabase.getInstance(ctx).telemetryDao()
@@ -235,57 +240,76 @@ object TelemetryCollector {
             durationMin = num(SID_BMS_HIST_DUR_0)?.toInt()
         ).takeIf { it.isValid }
 
-        val offlineCharge = BmsChargeHistoryReconciler.reconcile(
-            baseline = lastBaseline,
-            current = ReconcileInput(
-                timestampMs = now,
-                soc = soc,
-                availEnergyKwh = availE,
-                odometerKm = odo,
-                speedKmh = speed,
-                batteryTempAvg = hvTemp,
-                totalChargedKwh = totalKwh,
-                totalChargeCount = totalCount,
-                latestBmsSlot = bmsSlot,
-                lat = loc?.first,
-                lon = loc?.second
-            )
-        )
+        val offlineCharge: ChargeSessionEntity?
+        val updatedBaseline: ChargeBaseline?
+        val events: TripChargeDetector.DetectionEvents
+        val detectorStateSnap: TripChargeDetector.ActiveDetectorState
 
-        // Update persisted baseline whenever we have valid SoC/energy/odometer data
-        if (soc != null || availE != null || totalKwh != null) {
-            val prev = lastBaseline
-            val updated = ChargeBaseline(
-                timestampMs = now,
-                soc = soc ?: prev?.soc,
-                availEnergyKwh = availE ?: prev?.availEnergyKwh,
-                odometerKm = odo ?: prev?.odometerKm,
-                totalChargedKwh = totalKwh ?: prev?.totalChargedKwh,
-                totalChargeCount = totalCount ?: prev?.totalChargeCount,
-                lastBmsHistSignature = bmsSlot?.signature() ?: prev?.lastBmsHistSignature
+        synchronized(stateLock) {
+            val prevBaseline = lastBaseline
+            val waitingForFullReconnectData = prevBaseline != null &&
+                (now - prevBaseline.timestampMs) >= BmsChargeHistoryReconciler.MIN_GAP_MS &&
+                (soc == null || availE == null)
+
+            offlineCharge = if (!waitingForFullReconnectData) {
+                BmsChargeHistoryReconciler.reconcile(
+                    baseline = prevBaseline,
+                    current = ReconcileInput(
+                        timestampMs = now,
+                        soc = soc,
+                        availEnergyKwh = availE,
+                        odometerKm = odo,
+                        speedKmh = speed,
+                        batteryTempAvg = hvTemp,
+                        totalChargedKwh = totalKwh,
+                        totalChargeCount = totalCount,
+                        latestBmsSlot = bmsSlot,
+                        lat = loc?.first,
+                        lon = loc?.second
+                    )
+                )
+            } else {
+                null
+            }
+
+            // Update persisted baseline whenever we have valid SoC/energy/odometer data,
+            // except while waiting for both SoC and AvailableEnergy after a long disconnect gap.
+            updatedBaseline = if (!waitingForFullReconnectData && (soc != null || availE != null || totalKwh != null)) {
+                ChargeBaseline(
+                    timestampMs = now,
+                    soc = soc ?: prevBaseline?.soc,
+                    availEnergyKwh = availE ?: prevBaseline?.availEnergyKwh,
+                    odometerKm = odo ?: prevBaseline?.odometerKm,
+                    totalChargedKwh = totalKwh ?: prevBaseline?.totalChargedKwh,
+                    totalChargeCount = totalCount ?: prevBaseline?.totalChargeCount,
+                    lastBmsHistSignature = bmsSlot?.signature() ?: prevBaseline?.lastBmsHistSignature
+                ).also { lastBaseline = it }
+            } else {
+                null
+            }
+
+            events = detector.process(
+                TelemetryInput(
+                    timestampMs = now,
+                    speedKmh = speed,
+                    odometerKm = odo,
+                    soc = soc,
+                    availEnergyKwh = availE,
+                    batteryTempAvg = hvTemp,
+                    chargingStatus = chaStatus,
+                    chargingPowerKw = chaPower,
+                    lat = loc?.first,
+                    lon = loc?.second,
+                    plugConnected = plug,
+                    hvPowerKw = powerKw,
+                    outsideTemp = outsideTemp
+                )
             )
-            lastBaseline = updated
-            saveBaseline(ctx, updated)
+            detectorStateSnap = detector.exportState()
         }
 
-        val events = detector.process(
-            TelemetryInput(
-                timestampMs = now,
-                speedKmh = speed,
-                odometerKm = odo,
-                soc = soc,
-                availEnergyKwh = availE,
-                batteryTempAvg = hvTemp,
-                chargingStatus = chaStatus,
-                chargingPowerKw = chaPower,
-                lat = loc?.first,
-                lon = loc?.second,
-                plugConnected = plug,
-                hvPowerKw = powerKw,
-                outsideTemp = outsideTemp
-            )
-        )
-        saveDetectorState(ctx, detector.exportState())
+        updatedBaseline?.let { saveBaseline(ctx, it) }
+        saveDetectorState(ctx, detectorStateSnap)
 
         scope.launch {
             val dao = TelemetryDatabase.getInstance(ctx).telemetryDao()

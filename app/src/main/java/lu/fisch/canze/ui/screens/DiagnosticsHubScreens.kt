@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -281,10 +283,10 @@ private fun DtcDiagnosticsContent(
             item {
                 SectionHeader(stringResource(R.string.ui_diag_active_dtcs_fmt, cache.activeDtcs.size))
             }
-            items(
+            itemsIndexed(
                 cache.activeDtcs,
-                key = { "${it.ecu}-${it.rawId}-${it.flags}" }
-            ) { rec ->
+                key = { idx, it -> "$idx-${it.ecu}-${it.rawId}-${it.flags}" }
+            ) { _, rec ->
                 val guide = dtcRepo.lookup(rec.ecu, rec.code, rec.rawId) ?: DtcGuideEntry(
                     ecu = rec.ecu,
                     code = rec.code,
@@ -381,8 +383,8 @@ private fun DtcLibraryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ecuList.take(5).forEach { ecu ->
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ecuList, key = { it }) { ecu ->
                         FilterChip(
                             selected = selectedEcu == ecu,
                             onClick = { selectedEcu = ecu },

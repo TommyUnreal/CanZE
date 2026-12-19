@@ -269,10 +269,24 @@ class TripChargeDetector {
                 chargeMaxPower = 0.0
                 chargeMaxTemp = input.batteryTempAvg ?: -100.0
                 chargeSamples = 0
-            } else if (activeChargeStart?.availEnergyKwh == null && input.availEnergyKwh != null) {
-                activeChargeStart = activeChargeStart?.copy(availEnergyKwh = input.availEnergyKwh)
+            } else {
+                activeChargeStart = activeChargeStart?.copy(
+                    availEnergyKwh = activeChargeStart?.availEnergyKwh ?: input.availEnergyKwh,
+                    soc = activeChargeStart?.soc ?: input.soc,
+                    odometerKm = activeChargeStart?.odometerKm ?: input.odometerKm,
+                    lat = activeChargeStart?.lat ?: input.lat,
+                    lon = activeChargeStart?.lon ?: input.lon
+                )
             }
-            lastChargeSample = input
+            val prevCharge = lastChargeSample
+            lastChargeSample = input.copy(
+                availEnergyKwh = input.availEnergyKwh ?: prevCharge?.availEnergyKwh,
+                soc = input.soc ?: prevCharge?.soc,
+                odometerKm = input.odometerKm ?: prevCharge?.odometerKm,
+                batteryTempAvg = input.batteryTempAvg ?: prevCharge?.batteryTempAvg,
+                lat = input.lat ?: prevCharge?.lat,
+                lon = input.lon ?: prevCharge?.lon
+            )
             lastChargingMs = input.timestampMs
             chargePowerSum += power.coerceAtLeast(0.0)
             if (power > chargeMaxPower) chargeMaxPower = power

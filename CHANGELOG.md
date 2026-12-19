@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vgate/ELM327 startup reset & timeouts**: remove shadowed `ELM327.deviceIsInitialized`, reset init state on `stopAndJoin()`, raise `atws`/`atz` timeout to 1500 ms with cold-reset `atz` fallback, wait for `>` prompt on reset banners, break immediately on disconnect/`IOException`, and restore `generalTimeout` in `finally`.
 - **Dead-socket & poller race fixes**: make `retry`/`pollerActive`/`pollerThread` `volatile`, close streams and null socket on `IOException`/close, fall back to RFCOMM ch1 if SPP socket creation fails, fix `pollerThread = null` race and `Long.compare` overflow in `Device`, and stop orphaned pollers in `loadSettings()`.
 - **Permission switch fallthrough**: add missing `break;` statements in `MainActivity.onRequestPermissionsResult()`.
+- **Java core & SQLite**: execute `DELETE` via `database.delete()` in `CanzeDataSource`, use `CopyOnWriteArrayList` in `Field` listener notification, fix `Message` bit-length off-by-one (`>`), and add `Device.clearAllFields()` for `EcuScanner.restorePolling()`.
+- **Config import & DTC scanner**: write legacy `SettingsActivity` keys and `Int` `CAR_ZOE_Q210` in `ConfigImportManager`, deduplicate `BCB-OBC` DTCs in `EcuScanner`, and avoid stale `Field` entries on polling restore.
+- **Telemetry & trip tracking**: backfill/preserve partial charge samples in `TripChargeDetector`, stop `DrivingTripTracker` on charging/idle timeout with lock synchronization, and guard `TelemetryCollector` baseline/detector state until reconnect `SoC` + `AvailableEnergy` arrive.
+- **Compose UI & charts**: ignore seeded `NaN` in Braking and Charging screens, guarantee unique `LazyColumn` keys and show all ECUs via `LazyRow` in Diagnostics, and keep `CanzeLineChart` gesture scrubbing alive during live updates.
 
 ## [2.2.0] - 2026-12-19
 

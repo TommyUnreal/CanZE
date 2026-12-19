@@ -397,6 +397,20 @@ public abstract class Device {
     }
 
     /**
+     * Clears all monitored fields, including applicationFields.
+     * Used after Fields.load() recreates all Field instances.
+     */
+    public void clearAllFields() {
+        MainActivity.debug("Device.clearAllFields: start");
+        synchronized (fields) {
+            applicationFields.clear();
+            activityFieldsScheduled.clear();
+            activityFieldsAsFastAsPossible.clear();
+            fields.clear();
+        }
+    }
+
+    /**
      * A CAN message will trigger updates for all connected fields, meaning
      * any field with the same ID and the same responseID will be updated.
      * For this reason we don't need to query these fields multiple times
