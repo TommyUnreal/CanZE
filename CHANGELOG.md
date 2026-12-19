@@ -5,7 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.2] - 2026-12-20
+
+### Added
+- **Charging > History BMS sessions**: display the last 10 BMS charge history records (`7ec.6233d4..d9`) with odometer, end SoC, duration, temperature, charge type, and end status.
+
+### Fixed
+- **Charging screen status, power & pilot in `altFieldsMode`/Ph2**: keep BCB (`793`) diagnostic session alive on Charging tabs, adjust `ACPilotDutyCycle` resolution from `BcbVersion`, and resolve charging power (`DcPowerIn`/`V×A`/`MainsActivePower`/`AvailableChargingPower`), pilot amps (`ACPilot`/duty cycle), and charging status (`SupervisorState`/plug+power fallback) when free frames `65b.41`, `42e.56`, and `42e.38` are absent.
+- **`INTERVAL_ONCE` polling in `Device`**: remove one-shot fields from `applicationFields` on success and back off to 5 s on errors so sleeping ECUs cannot tight-loop.
+- **Continuous charge session splitting on reconnect**: keep restored active charge sessions open when reconnecting at the same odometer with `plugConnected == 1`, skip duplicate `BmsChargeHistoryReconciler` offline entries mid-charge, and avoid emitting `0.00 kWh` records when `availEnergyKwh` is missing on reconnect.
+- **Telemetry server charge & trip merging (`db.py`)**: merge consecutive charging segments at the same odometer (gap ≤ 30 min) with sample-based energy/power/temp backfill, and compute dashboard summary/monthly stats from merged trips and charges.
 
 ## [2.2.1] - 2026-12-19
 

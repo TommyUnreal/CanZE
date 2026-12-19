@@ -204,4 +204,65 @@ class TripChargeDetectorTest {
         assertEquals(55.0, charge.endSoc, 0.01)
         assertEquals(5.0, charge.chargedKwh, 0.01)
     }
+
+    @Test
+    fun restoredActiveChargeContinuesAcrossReconnectsAtSameOdometer() {
+        val t0 = 60_000_000L
+        val first = TripChargeDetector()
+        assertNull(
+            first.process(
+                TelemetryInput(
+                    t0, 0.0, 44144.0, 23.06, 3.51, 18.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 3.5
+                )
+            ).finishedCharge
+        )
+        assertNull(
+            first.process(
+                TelemetryInput(
+                    t0 + 60_000L, 0.0, 44144.0, 23.5, 3.6, 18.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 3.9
+                )
+            ).finishedCharge
+        )
+        val saved = first.exportState()
+
+        // Reconnect 45 minutes later while STILL plugged in and charging at same odometer
+        val second = TripChargeDetector()
+        second.restoreState(saved)
+        val t1 = t0 + 45 * 60_000L
+        assertNull(
+            second.process(
+                TelemetryInput(
+                    t1, 0.0, 44144.0, 57.6, 8.77, 16.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 4.05
+                )
+            ).finishedCharge
+        )
+        val saved2 = second.exportState()
+
+        // Reconnect 34 minutes later while STILL charging at same odometer
+        val third = TripChargeDetector()
+        third.restoreState(saved2)
+        val t2 = t1 + 34 * 60_000L
+        assertNull(
+            third.process(
+                TelemetryInput(
+                    t2, 0.0, 44144.0, 73.04, 11.19, 16.0,
+                    chargingStatus = null, chargingPowerKw = null,
+                    plugConnected = 1, hvPowerKw = 4.02
+                )
+            ).finishedCharge
+        )
+        val finalCharge = third.flushActiveSessions().finishedCharge
+        assertNotNull(finalCharge)
+        assertEquals(t0, finalCharge!!.startTimeMs)
+        assertEquals(t2, finalCharge.endTimeMs)
+        assertEquals(23.06, finalCharge.startSoc, 0.01)
+        assertEquals(73.04, finalCharge.endSoc, 0.01)
+        assertEquals(7.68, finalCharge.chargedKwh, 0.02)
+    }
 }

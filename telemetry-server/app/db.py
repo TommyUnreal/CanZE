@@ -201,6 +201,166 @@ def _merge_trips(
     return sorted(merged_list, key=lambda t: t.get("start_time_ms") or 0, reverse=True)
 
 
+def _merge_charges(
+    charges: List[Dict[str, Any]],
+    max_gap_min: int = 30,
+    sample_stats_lookup: Optional[Any] = None,
+) -> List[Dict[str, Any]]:
+    """Merge consecutive charging sessions at the same odometer separated by gaps <= max_gap_min.
+
+    Prevents phone/app reconnects during a continuous charging session from appearing
+    as separate charging entries.
+    """
+    if not charges:
+        return []
+    ordered = sorted(charges, key=lambda c: (c.get("start_time_ms") or 0, c.get("end_time_ms") or 0))
+    max_gap_ms = max_gap_min * 60 * 1000
+    groups: List[List[Dict[str, Any]]] = []
+    for c in ordered:
+        if not groups:
+            groups.append([c])
+            continue
+        prev_group_end = max((g.get("end_time_ms") or g.get("start_time_ms") or 0) for g in groups[-1])
+        prev_odo = next((g.get("odometer_km") for g in reversed(groups[-1]) if g.get("odometer_km") is not None), None)
+        curr_odo = c.get("odometer_km")
+        same_odo = (
+            prev_odo is None
+            or curr_odo is None
+            or abs(float(curr_odo) - float(prev_odo)) <= 1.0
+        )
+        gap_ms = (c.get("start_time_ms") or 0) - prev_group_end
+        if same_odo and gap_ms <= max_gap_ms:
+            groups[-1].append(c)
+        else:
+            groups.append([c])
+
+    merged_list: List[Dict[str, Any]] = []
+    for legs in groups:
+        if len(legs) == 1:
+            single = dict(legs[0])
+            single["duration_min"] = _duration_min(single.get("start_time_ms"), single.get("end_time_ms"))
+            if sample_stats_lookup is not None and float(single.get("charged_kwh") or 0.0) <= 0.0:
+                stats = sample_stats_lookup(single.get("start_time_ms"), single.get("end_time_ms"))
+                if stats and stats.get("charged_kwh") is not None and float(stats["charged_kwh"]) > 0.0:
+                    single["charged_kwh"] = round(float(stats["charged_kwh"]), 3)
+                if stats and stats.get("max_power_kw") is not None and float(single.get("max_power_kw") or 0.0) <= 0.0:
+                    single["max_power_kw"] = round(float(stats["max_power_kw"]), 2)
+                if stats and stats.get("avg_power_kw") is not None and float(single.get("avg_power_kw") or 0.0) <= 0.0:
+                    single["avg_power_kw"] = round(float(stats["avg_power_kw"]), 2)
+                if stats and stats.get("max_battery_temp") is not None and float(single.get("max_battery_temp") or 0.0) <= 0.0:
+                    single["max_battery_temp"] = round(float(stats["max_battery_temp"]), 1)
+            single["segment_count"] = 1
+            single["merged_ids"] = [single["id"]] if single.get("id") else []
+            merged_list.append(single)
+            continue
+
+        start_ms = min(int(l.get("start_time_ms") or 0) for l in legs)
+        end_ms = max(int(l.get("end_time_ms") or l.get("start_time_ms") or 0) for l in legs)
+        dur_min = _duration_min(start_ms, end_ms)
+
+        kwh_sum = sum(float(l.get("charged_kwh") or 0.0) for l in legs)
+        max_power = max((float(l.get("max_power_kw") or 0.0) for l in legs), default=0.0)
+        temps = [float(l["max_battery_temp"]) for l in legs if l.get("max_battery_temp") is not None and float(l["max_battery_temp"]) != 0.0]
+        max_temp = max(temps) if temps else max((float(l.get("max_battery_temp") or 0.0) for l in legs), default=0.0)
+
+        pwr_weighted = 0.0
+        pwr_weight_sum = 0.0
+        for l in legs:
+            p = float(l.get("avg_power_kw") or 0.0)
+            if p <= 0.0:
+                continue
+            ls = int(l.get("start_time_ms") or 0)
+            le = int(l.get("end_time_ms") or ls)
+            w = float(max(60_000, le - ls))
+            pwr_weighted += p * w
+            pwr_weight_sum += w
+        avg_power = (pwr_weighted / pwr_weight_sum) if pwr_weight_sum > 0 else 0.0
+
+        charged_kwh = kwh_sum
+        if sample_stats_lookup is not None:
+            stats = sample_stats_lookup(start_ms, end_ms)
+            if stats:
+                span_kwh = stats.get("charged_kwh")
+                if span_kwh is not None and float(span_kwh) > charged_kwh:
+                    charged_kwh = float(span_kwh)
+                s_max_pwr = stats.get("max_power_kw")
+                if s_max_pwr is not None and float(s_max_pwr) > max_power:
+                    max_power = float(s_max_pwr)
+                s_avg_pwr = stats.get("avg_power_kw")
+                if s_avg_pwr is not None and avg_power <= 0.0:
+                    avg_power = float(s_avg_pwr)
+                s_max_temp = stats.get("max_battery_temp")
+                if s_max_temp is not None and (max_temp == 0.0 or float(s_max_temp) > max_temp):
+                    max_temp = float(s_max_temp)
+
+        start_soc = next((l.get("start_soc") for l in legs if l.get("start_soc") is not None), None)
+        end_soc = next((l.get("end_soc") for l in reversed(legs) if l.get("end_soc") is not None), None)
+        odo = next((l.get("odometer_km") for l in reversed(legs) if l.get("odometer_km") is not None), None)
+        lat = next((l.get("lat") for l in legs if l.get("lat") is not None), None)
+        lon = next((l.get("lon") for l in legs if l.get("lon") is not None), None)
+        place = next((l.get("place") for l in legs if (l.get("place") or "").strip()), None)
+        resolved_place = next((l.get("resolved_place") for l in legs if (l.get("resolved_place") or "").strip()), None)
+        provider = next((l.get("provider") for l in legs if (l.get("provider") or "").strip()), None)
+        resolved_provider = next((l.get("resolved_provider") for l in legs if (l.get("resolved_provider") or "").strip()), None)
+        price = next((l.get("effective_price_per_kwh") for l in legs if l.get("effective_price_per_kwh") is not None), None)
+        currency = next((l.get("effective_currency") for l in legs if l.get("effective_currency")), "CZK")
+        target_currency = next((l.get("effective_target_currency") for l in legs if l.get("effective_target_currency")), "CZK")
+        ex_rate = next((l.get("effective_exchange_rate") for l in legs if l.get("effective_exchange_rate") not in (None, 0)), 1.0)
+        extra_fee = max((float(l.get("effective_extra_fee") or 0.0) for l in legs), default=0.0)
+
+        notes: List[str] = []
+        for l in legs:
+            n = (l.get("note") or "").strip()
+            if n and n not in notes:
+                notes.append(n)
+
+        source_energy_cost: Optional[float] = round(charged_kwh * float(price), 2) if price is not None else None
+        if source_energy_cost is not None:
+            source_total_cost: Optional[float] = round(source_energy_cost + extra_fee, 2)
+        elif extra_fee > 0:
+            source_total_cost = round(extra_fee, 2)
+        else:
+            source_total_cost = None
+        converted_total_cost: Optional[float] = (
+            round(source_total_cost * float(ex_rate), 2) if source_total_cost is not None else None
+        )
+
+        merged = dict(legs[0])
+        merged.update({
+            "id": legs[0]["id"],
+            "merged_ids": [l["id"] for l in legs if l.get("id")],
+            "segment_count": len(legs),
+            "start_time_ms": start_ms,
+            "end_time_ms": end_ms,
+            "duration_min": dur_min,
+            "start_soc": start_soc,
+            "end_soc": end_soc,
+            "charged_kwh": round(charged_kwh, 3),
+            "max_power_kw": round(max_power, 2),
+            "avg_power_kw": round(avg_power, 2),
+            "max_battery_temp": round(max_temp, 1),
+            "odometer_km": odo,
+            "lat": lat,
+            "lon": lon,
+            "place": place,
+            "resolved_place": resolved_place,
+            "provider": provider,
+            "resolved_provider": resolved_provider,
+            "effective_price_per_kwh": float(price) if price is not None else None,
+            "effective_currency": currency,
+            "effective_target_currency": target_currency,
+            "effective_exchange_rate": float(ex_rate),
+            "effective_extra_fee": extra_fee,
+            "source_total_cost": source_total_cost,
+            "converted_total_cost": converted_total_cost,
+            "note": " | ".join(notes) if notes else None,
+            "month": _month_from_ms(start_ms),
+        })
+        merged_list.append(merged)
+
+    return sorted(merged_list, key=lambda c: c.get("start_time_ms") or 0, reverse=True)
+
+
 def _month_from_ms(ms: Optional[int]) -> Optional[str]:
     if not ms:
         return None
@@ -633,6 +793,39 @@ class TelemetryDB:
             return None
         return _lookup
 
+    def _make_charge_stats_lookup(self, conn: sqlite3.Connection, vin: str):
+        def _lookup(start_ms: Optional[int], end_ms: Optional[int]) -> Optional[Dict[str, Optional[float]]]:
+            if not start_ms or not end_ms:
+                return None
+            window = 60_000
+            rows = conn.execute(
+                """
+                SELECT avail_energy_kwh, charging_power_kw, power_kw, plug_connected, battery_temp_avg
+                FROM samples
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                ORDER BY timestamp_ms ASC
+                """,
+                (vin, start_ms - window, end_ms + window),
+            ).fetchall()
+            if not rows:
+                return None
+            energies = [float(r["avail_energy_kwh"]) for r in rows if r["avail_energy_kwh"] is not None]
+            powers: List[float] = []
+            for r in rows:
+                cp = float(r["charging_power_kw"]) if r["charging_power_kw"] is not None else 0.0
+                hp = float(r["power_kw"]) if (r["power_kw"] is not None and r["plug_connected"] != 0) else 0.0
+                p = max(cp, hp, 0.0)
+                if p > 0.4:
+                    powers.append(p)
+            temps = [float(r["battery_temp_avg"]) for r in rows if r["battery_temp_avg"] is not None]
+            return {
+                "charged_kwh": max(0.0, energies[-1] - energies[0]) if len(energies) >= 2 else None,
+                "max_power_kw": max(powers) if powers else None,
+                "avg_power_kw": (sum(powers) / len(powers)) if powers else None,
+                "max_battery_temp": max(temps) if temps else None,
+            }
+        return _lookup
+
     def list_trips(
         self,
         vin: str,
@@ -703,7 +896,9 @@ class TelemetryDB:
                     "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
                 ).fetchall()
             ]
-        enriched = [self._enrich_charge(r, places) for r in rows]
+            stats_lookup = self._make_charge_stats_lookup(conn, vin)
+            raw_enriched = [self._enrich_charge(r, places) for r in rows]
+            enriched = _merge_charges(raw_enriched, max_gap_min=30, sample_stats_lookup=stats_lookup)
         available_months = sorted({r["month"] for r in enriched if r.get("month")}, reverse=True)
 
         filtered = enriched
@@ -884,22 +1079,30 @@ class TelemetryDB:
                 """,
                 (vin, vin, vin, vin, vin),
             ).fetchone()
-            recent_trips = _merge_trips(
+            trip_energy_lookup = self._make_energy_lookup(conn, vin)
+            all_trips_merged = _merge_trips(
                 [
                     self._enrich_trip(dict(r), places)
                     for r in conn.execute(
-                        "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC LIMIT 40", (vin,)
+                        "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
                     ).fetchall()
                 ],
                 max_pause_min=30,
-                energy_lookup=self._make_energy_lookup(conn, vin),
-            )[:20]
-            recent_charges = [
-                self._enrich_charge(dict(r), places)
-                for r in conn.execute(
-                    "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC LIMIT 20", (vin,)
-                ).fetchall()
-            ]
+                energy_lookup=trip_energy_lookup,
+            )
+            recent_trips = all_trips_merged[:20]
+            charge_stats_lookup = self._make_charge_stats_lookup(conn, vin)
+            all_charges_merged = _merge_charges(
+                [
+                    self._enrich_charge(dict(r), places)
+                    for r in conn.execute(
+                        "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
+                    ).fetchall()
+                ],
+                max_gap_min=30,
+                sample_stats_lookup=charge_stats_lookup,
+            )
+            recent_charges = all_charges_merged[:20]
             soh_history = [
                 {"timestamp_ms": r["timestamp_ms"], "odometer_km": r["odometer_km"], "soh": r["soh"]}
                 for r in conn.execute(
@@ -926,26 +1129,18 @@ class TelemetryDB:
                     (vin, vin),
                 ).fetchall()
             ]
-            charge_history = []
-            for r in conn.execute(
-                """
-                SELECT start_time_ms, end_time_ms, charged_kwh, start_soc, end_soc, max_power_kw, odometer_km, place, lat, lon
-                FROM charges
-                WHERE vin = ? AND charged_kwh IS NOT NULL
-                ORDER BY start_time_ms ASC
-                LIMIT 2000
-                """,
-                (vin,),
-            ).fetchall():
-                enriched = self._enrich_charge(dict(r), places)
-                charge_history.append({
-                    "timestamp_ms": r["start_time_ms"],
-                    "charged_kwh": round(float(r["charged_kwh"]), 2),
-                    "start_soc": r["start_soc"],
-                    "end_soc": r["end_soc"],
-                    "max_power_kw": r["max_power_kw"],
-                    "place": enriched.get("resolved_place"),
-                })
+            charge_history = [
+                {
+                    "timestamp_ms": c["start_time_ms"],
+                    "charged_kwh": round(float(c.get("charged_kwh") or 0.0), 2),
+                    "start_soc": c.get("start_soc"),
+                    "end_soc": c.get("end_soc"),
+                    "max_power_kw": c.get("max_power_kw"),
+                    "place": c.get("resolved_place"),
+                }
+                for c in reversed(all_charges_merged[:2000])
+                if c.get("charged_kwh") is not None
+            ]
             monthly_trip_rows = conn.execute(
                 """
                 SELECT
@@ -977,26 +1172,37 @@ class TelemetryDB:
             ).fetchall()
 
         monthly_map: Dict[str, Dict[str, Any]] = {}
-        for r in monthly_trip_rows:
-            m = r["month"]
+        monthly_trips_agg: Dict[str, Dict[str, float]] = {}
+        for t in all_trips_merged:
+            m = t.get("month")
             if not m:
                 continue
-            dist = round(float(r["distance_km"] or 0.0), 1)
-            energy = round(float(r["energy_used_kwh"] or 0.0), 2)
+            bucket = monthly_trips_agg.setdefault(m, {"count": 0, "dist": 0.0, "energy": 0.0})
+            bucket["count"] += 1
+            bucket["dist"] += float(t.get("distance_km") or 0.0)
+            bucket["energy"] += float(t.get("energy_used_kwh") or 0.0)
+        for m, bucket in monthly_trips_agg.items():
+            dist = round(bucket["dist"], 1)
+            energy = round(bucket["energy"], 2)
             avg_cons = round((energy / dist) * 100.0, 1) if dist > 0 else None
             monthly_map[m] = {
                 "month": m,
-                "trip_count": int(r["trip_count"] or 0),
+                "trip_count": int(bucket["count"]),
                 "distance_km": dist,
                 "energy_used_kwh": energy,
                 "avg_consumption_kwh100": avg_cons,
                 "charge_count": 0,
                 "charged_kwh": 0.0,
             }
-        for r in monthly_charge_rows:
-            m = r["month"]
+        monthly_charges_agg: Dict[str, Dict[str, float]] = {}
+        for c in all_charges_merged:
+            m = c.get("month")
             if not m:
                 continue
+            bucket = monthly_charges_agg.setdefault(m, {"count": 0, "kwh": 0.0})
+            bucket["count"] += 1
+            bucket["kwh"] += float(c.get("charged_kwh") or 0.0)
+        for m, bucket in monthly_charges_agg.items():
             entry = monthly_map.setdefault(
                 m,
                 {
@@ -1009,8 +1215,8 @@ class TelemetryDB:
                     "charged_kwh": 0.0,
                 },
             )
-            entry["charge_count"] = int(r["charge_count"] or 0)
-            entry["charged_kwh"] = round(float(r["charged_kwh"] or 0.0), 2)
+            entry["charge_count"] = int(bucket["count"])
+            entry["charged_kwh"] = round(bucket["kwh"], 2)
 
         monthly_stats = [monthly_map[k] for k in sorted(monthly_map.keys(), reverse=True)[:120]]
         this_month_key = datetime.now().strftime("%Y-%m")
@@ -1046,10 +1252,16 @@ class TelemetryDB:
                 "module_temps": temps,
                 "active_dtcs": dtcs,
             },
-            "last_trip": self._enrich_trip(dict(last_trip), places) if last_trip else None,
-            "last_charge": self._enrich_charge(dict(last_charge), places) if last_charge else None,
+            "last_trip": all_trips_merged[0] if all_trips_merged else None,
+            "last_charge": all_charges_merged[0] if all_charges_merged else None,
             "avg_consumption_30d": avg_consumption_30d,
-            "totals": dict(totals) if totals else {},
+            "totals": {
+                **(dict(totals) if totals else {}),
+                "trip_count": len(all_trips_merged),
+                "total_distance_km": round(sum(float(t.get("distance_km") or 0.0) for t in all_trips_merged), 1),
+                "charge_count": len(all_charges_merged),
+                "total_charged_kwh": round(sum(float(c.get("charged_kwh") or 0.0) for c in all_charges_merged), 2),
+            },
             "recent_trips": recent_trips,
             "recent_charges": recent_charges,
             "monthly_stats": monthly_stats,

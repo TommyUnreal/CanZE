@@ -91,7 +91,8 @@ object BmsChargeHistoryReconciler {
 
         val energyJumped = deltaEnergy >= MIN_DELTA_KWH ||
             deltaTotal >= MIN_DELTA_KWH ||
-            (deltaSoc >= MIN_DELTA_SOC && (bEnergy == null || cEnergy == null || deltaEnergy >= 0.5))
+            (deltaSoc >= MIN_DELTA_SOC && bEnergy == null && cEnergy == null) ||
+            (deltaSoc >= MIN_DELTA_SOC && deltaEnergy >= 0.5)
 
         val bmsSlot = current.latestBmsSlot?.takeIf { it.isValid }
         val newBmsSlot = bmsSlot != null &&

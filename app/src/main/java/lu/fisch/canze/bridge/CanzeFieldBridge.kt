@@ -64,6 +64,7 @@ object CanzeFieldBridge : FieldListener {
         Sid.TractionBatteryVoltage,
         Sid.TractionBatteryCurrent,
         Sid.ChargingPower,
+        Sid.DcPowerIn,
         Sid.AvailableChargingPower,
         Sid.AvailableEnergy,
         Sid.RangeEstimate,
@@ -72,7 +73,8 @@ object CanzeFieldBridge : FieldListener {
         Sid.RealSoC,
         Sid.AverageConsumption,
         Sid.Aux12V,
-        Sid.ACPilotAmps
+        Sid.ACPilotAmps,
+        Sid.ACPilot
     )
 
     private const val MAX_HISTORY_POINTS = 1500
@@ -147,6 +149,11 @@ object CanzeFieldBridge : FieldListener {
         val value = field.value
         val now = System.currentTimeMillis()
         val isValid = !value.isNaN() && value.isFinite()
+
+        if (sid == Sid.BcbVersion && isValid) {
+            Fields.getInstance().getBySID(Sid.ACPilotDutyCycle)
+                ?.setResolution(if (value.toInt() < 0x0800) 1.0 else 0.5)
+        }
 
         // Preserve last valid snapshot on NaN/disconnect glitches
         if (!isValid && _fields.value[sid]?.isValid == true) {

@@ -113,6 +113,8 @@ class TripChargeDetector {
         chargeRestoredFromDisk = state.activeChargeStart != null
     }
 
+    fun hasActiveCharge(): Boolean = activeChargeStart != null
+
     /**
      * Immediately finalize any in-progress trip or charge session (e.g. when
      * Bluetooth disconnects or the car powers off).
@@ -259,7 +261,18 @@ class TripChargeDetector {
 
         if (isCharging) {
             var finished: ChargeSessionEntity? = null
-            if (chargeRestoredFromDisk && activeChargeStart != null && lastChargingMs > 0L && (input.timestampMs - lastChargingMs) >= CHARGE_END_IDLE_MS) {
+            val prevOdo = lastChargeSample?.odometerKm ?: activeChargeStart?.odometerKm
+            val sameOdo = prevOdo == null || input.odometerKm == null || kotlin.math.abs(input.odometerKm - prevOdo) <= 1.0
+            val isContinuousCharge = sameOdo &&
+                input.plugConnected == 1 &&
+                lastChargingMs > 0L &&
+                (input.timestampMs - lastChargingMs) <= CONTINUOUS_CHARGE_MAX_GAP_MS
+            if (chargeRestoredFromDisk &&
+                activeChargeStart != null &&
+                lastChargingMs > 0L &&
+                (input.timestampMs - lastChargingMs) >= CHARGE_END_IDLE_MS &&
+                !isContinuousCharge
+            ) {
                 finished = finalizeActiveCharge()
             }
             chargeRestoredFromDisk = false
@@ -360,5 +373,6 @@ class TripChargeDetector {
     companion object {
         const val TRIP_END_IDLE_MS = 3 * 60 * 1000L
         const val CHARGE_END_IDLE_MS = 2 * 60 * 1000L
+        const val CONTINUOUS_CHARGE_MAX_GAP_MS = 12 * 60 * 60 * 1000L
     }
 }

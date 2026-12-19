@@ -247,11 +247,19 @@ object TelemetryCollector {
 
         synchronized(stateLock) {
             val prevBaseline = lastBaseline
+            val activelyChargingNow = plug == 1 && (
+                chaStatus == 3 || (powerKw ?: 0.0) > 0.4 || (chaPower ?: 0.0) > 0.4
+            )
+            val sameOdoAsBaseline = prevBaseline?.odometerKm == null ||
+                odo == null ||
+                kotlin.math.abs(odo - prevBaseline.odometerKm) <= BmsChargeHistoryReconciler.MAX_PARKED_ODO_DELTA_KM
+            val continuingActiveCharge = detector.hasActiveCharge() && activelyChargingNow && sameOdoAsBaseline
+
             val waitingForFullReconnectData = prevBaseline != null &&
                 (now - prevBaseline.timestampMs) >= BmsChargeHistoryReconciler.MIN_GAP_MS &&
                 (soc == null || availE == null)
 
-            offlineCharge = if (!waitingForFullReconnectData) {
+            offlineCharge = if (!waitingForFullReconnectData && !continuingActiveCharge) {
                 BmsChargeHistoryReconciler.reconcile(
                     baseline = prevBaseline,
                     current = ReconcileInput(
@@ -274,7 +282,7 @@ object TelemetryCollector {
 
             // Update persisted baseline whenever we have valid SoC/energy/odometer data,
             // except while waiting for both SoC and AvailableEnergy after a long disconnect gap.
-            updatedBaseline = if (!waitingForFullReconnectData && (soc != null || availE != null || totalKwh != null)) {
+            updatedBaseline = if (!waitingForFullReconnectData && !continuingActiveCharge && (soc != null || availE != null || totalKwh != null)) {
                 ChargeBaseline(
                     timestampMs = now,
                     soc = soc ?: prevBaseline?.soc,

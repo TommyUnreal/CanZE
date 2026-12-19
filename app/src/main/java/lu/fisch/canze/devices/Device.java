@@ -278,9 +278,13 @@ public abstract class Device {
                         message.onMessageCompleteEvent();
                         if (field.getInterval() == INTERVAL_ONCE) {
                             removeActivityField(field);
+                            removeApplicationField(field);
                         }
                     } else {
                         if (message.isError7f()) {
+                            if (field.getInterval() == INTERVAL_ONCE) {
+                                field.setInterval(5000);
+                            }
                             message.onMessageIncompleteEvent();
                             return;
                         }
@@ -292,15 +296,22 @@ public abstract class Device {
                             message.onMessageCompleteEvent();
                             if (field.getInterval() == INTERVAL_ONCE) {
                                 removeActivityField(field);
+                                removeApplicationField(field);
                             }
                         } else {
                             if (message.isError7f()) {
+                                if (field.getInterval() == INTERVAL_ONCE) {
+                                    field.setInterval(5000);
+                                }
                                 message.onMessageIncompleteEvent();
                                 return;
                             }
                             MainActivity.getInstance().appendDebugMessage("fail");
                             // failed after single retry. Mark underlying fields as updated to avoid
                             // queue clogging. The frame will have to get back to the end of the queue
+                            if (field.getInterval() == INTERVAL_ONCE) {
+                                field.setInterval(5000);
+                            }
                             message.onMessageIncompleteEvent();
                             // reset if something went wrong ...
                             // ... but only if we are not asked to stop!
