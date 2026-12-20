@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.loopingActualTab
+import lu.fisch.canze.ui.components.loopingNearestTargetPage
+import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,13 +25,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import lu.fisch.canze.R
 import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.bridge.ObserveCanFields
@@ -62,7 +69,24 @@ fun BatteryHubScreen(
     onActiveScreenChanged: (String) -> Unit
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val scroll = rememberScrollState()
+    val tabCount = BATTERY_SUBTABS.size
+    val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
+    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedTab) {
+        if (currentTab != selectedTab) {
+            pagerState.animateScrollToPage(
+                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
+            )
+        }
+    }
+    LaunchedEffect(currentTab) {
+        if (currentTab != selectedTab) {
+            onSelectTab(currentTab)
+            onActiveScreenChanged(routeKeyForBatteryTab(currentTab))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -73,29 +97,40 @@ fun BatteryHubScreen(
         if (!isLandscape) {
             SubtabIconBar(
                 items = BATTERY_SUBTABS,
-                selectedIndex = selectedTab,
+                selectedIndex = currentTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForBatteryTab(idx))
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
+                        )
+                    }
                 }
             )
         }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scroll),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            when (selectedTab) {
-                0 -> BatteryOverviewContent(onExplainMetric)
-                1 -> CellVoltageHeatmapContent(onExplainMetric)
-                2 -> BatteryTempHeatmapContent(onExplainMetric)
-                3 -> Aux12VContent(onExplainMetric)
-                4 -> LeakCurrentsContent(onExplainMetric)
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { virtualPage ->
+            val page = loopingActualTab(virtualPage, tabCount)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (page) {
+                    0 -> BatteryOverviewContent(onExplainMetric)
+                    1 -> CellVoltageHeatmapContent(onExplainMetric)
+                    2 -> BatteryTempHeatmapContent(onExplainMetric)
+                    3 -> Aux12VContent(onExplainMetric)
+                    4 -> LeakCurrentsContent(onExplainMetric)
+                }
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -244,6 +279,8 @@ private fun Aux12VContent(onExplainMetric: (String) -> Unit) {
                 points = history[Sid.Aux12V].orEmpty(),
                 color = colors.ok,
                 unit = "V",
+                yMin = 11.0,
+                yMax = 15.0,
                 decimals = 2
             )
         ),

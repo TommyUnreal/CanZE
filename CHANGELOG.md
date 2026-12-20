@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.4] - 2026-12-20
+
+### Added
+- **Charging outdoor temperature in dashboard**: added `avg_outside_temp` column (with auto-migration and `samples` fallback/weighted merge), Charges table `Temp` / `Teplota` column, and `Outside temp (°C)` CSV export in `telemetry-server` and HA panel UI.
+
+### Fixed
+- **External temperature in `altFieldsMode`**: changed `656.48` (`External Temp`, PID `2143`/`6143`) in `ZOE/_FieldsAlt.csv` from wrong ECU `763` (TDB/Cluster) to `764` (HVAC).
+
+## [2.2.3] - 2026-12-20
+
+### Added
+- **Swipe navigation**: added continuous (looping) `HorizontalPager` swipe between subtabs across Driving, Charging, Battery, and Diagnostics hubs.
+- **Modern charging curve**: added `CanzeChargingCurveChart` (kW vs. SoC % with optional temperature overlay) and persistent 0.5%-SoC bin `ChargingCurveTracker` on Charging > Graphs.
+- **Cockpit trip distance & localized UI**: displayed trip distance, czech translation tweaks, and switched *Last 1 km* to hybrid 150 m / 12 s rolling window.
+- **Dashboard IDs & Costs tab**: added short/full IDs (searchable, copyable, CSV column), delete actions in edit modals, and a new *Náklady / Costs* tab with lifetime averages and service/maintenance expense tracking.
+
+### Fixed
+- **Sleep sentinel filtering**: rejected BMS sleep frames (`SOH > 105`, `HvTemp >= 75 °C`, `HvVoltage >= 480 V`, zero SoC/energy glitches) in `CanzeFieldBridge`, `TelemetryCollector`, `BmsChargeHistoryReconciler`, and `db.py`.
+- **Range fallback (`1023 km`)**: added `RangeEstimator` to compute remaining range from available energy/SoC and consumption whenever the bus reports invalid values (`> 999 km`).
+- **Smoothed charts & proper scales**: added weighted moving average + monotone cubic Bezier smoothing, fixed Range chart Y-axis (`0` to start/max range), Consumption chart scales, and worst-average outlier guard (`< 5.0 kWh/100`).
+- **Overnight charge merging & phantom guard**: merged same-odometer charging sessions up to 12 h apart (no intervening trip) without double-counting overlapping `offline-*` kWh, advanced baseline on live charge finish, and filtered phantom `0 → >5 %` sleep-sentinel charges.
+
 ## [2.2.2] - 2026-12-20
 
 ### Added

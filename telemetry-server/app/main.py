@@ -90,6 +90,19 @@ class PlaceCreate(BaseModel):
     provider: Optional[str] = None
 
 
+class ExpenseCreate(BaseModel):
+    date_ms: int
+    category: str = "service"
+    title: str = Field(min_length=1, max_length=120)
+    location: Optional[str] = None
+    amount: float = Field(ge=0)
+    currency: str = "CZK"
+    exchange_rate: float = 1.0
+    target_currency: str = "CZK"
+    odometer_km: Optional[float] = None
+    note: Optional[str] = None
+
+
 def verify_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")) -> None:
     expected = os.getenv("ZOE_API_KEY", ZOE_API_KEY)
     if not expected:
@@ -149,6 +162,14 @@ def patch_trip(trip_id: str, body: TripMetaUpdate) -> Dict[str, Any]:
     return {"status": "ok", "id": trip_id}
 
 
+@app.delete("/api/v1/trips/{trip_id}")
+def delete_trip(trip_id: str) -> Dict[str, Any]:
+    ok = db.delete_trip(ZOE_VIN, trip_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return {"status": "ok", "deleted": trip_id}
+
+
 @app.get("/api/v1/charges")
 def list_charges(
     month: Optional[str] = Query(default=None),
@@ -176,6 +197,71 @@ def patch_charge(charge_id: str, body: ChargeMetaUpdate) -> Dict[str, Any]:
     if not ok:
         raise HTTPException(status_code=404, detail="Charge not found")
     return {"status": "ok", "id": charge_id}
+
+
+@app.delete("/api/v1/charges/{charge_id}")
+def delete_charge(charge_id: str) -> Dict[str, Any]:
+    ok = db.delete_charge(ZOE_VIN, charge_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Charge not found")
+    return {"status": "ok", "deleted": charge_id}
+
+
+@app.get("/api/v1/costs")
+def get_costs() -> Dict[str, Any]:
+    return db.get_costs_summary(ZOE_VIN)
+
+
+@app.get("/api/v1/expenses")
+def list_expenses(
+    category: Optional[str] = Query(default=None),
+    month: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    return {"items": db.list_expenses(ZOE_VIN, category=category, month=month, q=q)}
+
+
+@app.post("/api/v1/expenses")
+def create_expense(body: ExpenseCreate) -> Dict[str, Any]:
+    return db.upsert_expense(
+        vin=ZOE_VIN,
+        date_ms=body.date_ms,
+        category=body.category,
+        title=body.title,
+        location=body.location,
+        amount=body.amount,
+        currency=body.currency,
+        exchange_rate=body.exchange_rate,
+        target_currency=body.target_currency,
+        odometer_km=body.odometer_km,
+        note=body.note,
+    )
+
+
+@app.put("/api/v1/expenses/{expense_id}")
+def update_expense(expense_id: str, body: ExpenseCreate) -> Dict[str, Any]:
+    return db.upsert_expense(
+        vin=ZOE_VIN,
+        date_ms=body.date_ms,
+        category=body.category,
+        title=body.title,
+        location=body.location,
+        amount=body.amount,
+        currency=body.currency,
+        exchange_rate=body.exchange_rate,
+        target_currency=body.target_currency,
+        odometer_km=body.odometer_km,
+        note=body.note,
+        expense_id=expense_id,
+    )
+
+
+@app.delete("/api/v1/expenses/{expense_id}")
+def delete_expense(expense_id: str) -> Dict[str, Any]:
+    ok = db.delete_expense(ZOE_VIN, expense_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return {"status": "ok", "deleted": expense_id}
 
 
 @app.get("/api/v1/places")

@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.loopingActualTab
+import lu.fisch.canze.ui.components.loopingNearestTargetPage
+import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -35,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +48,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import lu.fisch.canze.R
 import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.bridge.ObserveCanFields
 import lu.fisch.canze.classes.Sid
 import lu.fisch.canze.telemetry.DrivingTripTracker
+import lu.fisch.canze.telemetry.RangeEstimator
 import lu.fisch.canze.ui.components.BiDirectionalPowerBar
 import lu.fisch.canze.ui.components.CanzeCard
 import lu.fisch.canze.ui.components.CanzeLineChart
@@ -57,6 +65,7 @@ import lu.fisch.canze.ui.components.MetricTile
 import lu.fisch.canze.ui.components.SectionHeader
 import lu.fisch.canze.ui.components.SubtabIconBar
 import lu.fisch.canze.ui.components.SubtabIconItem
+import lu.fisch.canze.ui.components.niceCeil
 import lu.fisch.canze.ui.theme.CanzeTokens
 import lu.fisch.canze.ui.theme.NumericStyles
 import java.util.Locale
@@ -80,6 +89,24 @@ fun DrivingHubScreen(
     onActiveScreenChanged: (String) -> Unit
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val tabCount = DRIVING_SUBTABS.size
+    val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
+    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedTab) {
+        if (currentTab != selectedTab) {
+            pagerState.animateScrollToPage(
+                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
+            )
+        }
+    }
+    LaunchedEffect(currentTab) {
+        if (currentTab != selectedTab) {
+            onSelectTab(currentTab)
+            onActiveScreenChanged(routeKeyForDrivingTab(currentTab))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -90,16 +117,25 @@ fun DrivingHubScreen(
         if (!isLandscape) {
             SubtabIconBar(
                 items = DRIVING_SUBTABS,
-                selectedIndex = selectedTab,
+                selectedIndex = currentTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForDrivingTab(idx))
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
+                        )
+                    }
                 }
             )
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { virtualPage ->
+            when (loopingActualTab(virtualPage, tabCount)) {
                 0 -> CockpitDashContent(onExplainMetric, isLandscape)
                 1 -> DrivingOverviewContent(onExplainMetric, isLandscape)
                 2 -> ConsumptionContent(onExplainMetric, isLandscape)
@@ -147,7 +183,7 @@ private fun CockpitDashContent(
         listOf(
             Sid.RealSpeed, Sid.SoC, Sid.RealSoC, Sid.RangeEstimate,
             Sid.TractionBatteryVoltage, Sid.TractionBatteryCurrent,
-            Sid.AverageConsumption, Sid.AvailableEnergy, Sid.EVC_Odometer, Sid.HvTemp
+            Sid.AverageConsumption, Sid.AvailableEnergy, Sid.EVC_Odometer, Sid.HvTemp, Sid.SOH
         )
     )
     val tripState by DrivingTripTracker.state.collectAsState()
@@ -161,13 +197,30 @@ private fun CockpitDashContent(
     val carAvg = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
         ?: tripState.lastCarAvgConsumption
 
+    val effRange = RangeEstimator.resolveEffectiveRangeKm(
+        rawRangeKm = fields[Sid.RangeEstimate]?.takeIf { it.isValid }?.value,
+        availEnergyKwh = fields[Sid.AvailableEnergy]?.takeIf { it.isValid }?.value,
+        soc = soc.takeIf { !it.isNaN() },
+        soh = fields[Sid.SOH]?.takeIf { it.isValid }?.value,
+        tripAvgCons = tripState.tripAvgConsumptionKwh100,
+        carAvgCons = carAvg
+    )
+    val rangeText = effRange?.let {
+        (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f", it.km)
+    } ?: "--"
+
     val speedText = fields[Sid.RealSpeed]?.formatInt() ?: "--"
     val socText = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--"
-    val rangeText = fields[Sid.RangeEstimate]?.formatInt() ?: "--"
     val powerText = if (!hvV.isNaN() && !hvA.isNaN()) String.format(Locale.US, "%+.1f", drivePowerKw) else "--"
     val avgSpeedText = tripState.tripAvgSpeedKmh?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val tripDistText = if (tripState.tripDistanceKm >= 0.05) String.format(Locale.US, "%.1f", tripState.tripDistanceKm) else "0.0"
     val tripConsText = (tripState.tripAvgConsumptionKwh100 ?: carAvg)?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
-    val rolling1kmText = tripState.rolling1kmConsumptionKwh100?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val instantCons = tripState.instantConsumptionKwh100
+    val rolling1kmText = instantCons?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    val instantAccent = when {
+        instantCons != null && instantCons < -0.2 -> colors.ok
+        else -> colors.warn
+    }
 
     val powerAccent = when {
         drivePowerKw < -0.2 -> colors.ok
@@ -181,9 +234,20 @@ private fun CockpitDashContent(
         else -> colors.ok
     }
 
-    val rangePoints = tripState.tripRangeSeries.ifEmpty { history[Sid.RangeEstimate].orEmpty() }
+    val rawRangePoints = tripState.tripRangeSeries.ifEmpty { history[Sid.RangeEstimate].orEmpty() }
+    val rangePoints = rawRangePoints.filter { it.value in 0.0..999.0 }
+    val maxRangeScale = niceCeil(
+        value = maxOf(
+            tripState.tripStartRangeKm ?: 0.0,
+            rangePoints.maxOfOrNull { it.value } ?: 0.0,
+            effRange?.km ?: 0.0
+        ),
+        step = 10.0,
+        minVal = 20.0
+    )
+    val tripMins = (tripState.tripMovingTimeMs / 60_000L).toInt()
     val tripSubtitle = if (tripState.tripDistanceKm >= 0.05) {
-        formatTripSubtitle(tripState.tripDistanceKm, tripState.tripMovingTimeMs)
+        stringResource(R.string.ui_drv_trip_subtitle_fmt, String.format(Locale.US, "%.1f", tripState.tripDistanceKm), tripMins)
     } else {
         null
     }
@@ -269,12 +333,12 @@ private fun CockpitDashContent(
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MetricTile(
-                        label = stringResource(R.string.ui_drv_current_power),
-                        value = powerText,
-                        unit = "kW",
+                        label = stringResource(R.string.ui_drv_trip_distance),
+                        value = tripDistText,
+                        unit = "km",
                         modifier = Modifier.weight(1f),
-                        accentColor = powerAccent,
-                        onClick = { onExplainMetric("power") }
+                        accentColor = colors.ok,
+                        onClick = { onExplainMetric("range") }
                     )
                     MetricTile(
                         label = stringResource(R.string.ui_drv_trip_avg_speed),
@@ -282,6 +346,14 @@ private fun CockpitDashContent(
                         unit = "km/h",
                         modifier = Modifier.weight(1f),
                         onClick = { onExplainMetric("consumption") }
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_current_power),
+                        value = powerText,
+                        unit = "kW",
+                        modifier = Modifier.weight(1f),
+                        accentColor = powerAccent,
+                        onClick = { onExplainMetric("power") }
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -298,7 +370,7 @@ private fun CockpitDashContent(
                         value = rolling1kmText,
                         unit = "kWh/100",
                         modifier = Modifier.weight(1f),
-                        accentColor = colors.warn,
+                        accentColor = instantAccent,
                         onClick = { onExplainMetric("consumption") }
                     )
                 }
@@ -317,6 +389,8 @@ private fun CockpitDashContent(
                             points = rangePoints,
                             color = colors.ok,
                             unit = "km",
+                            yMin = 0.0,
+                            yMax = maxRangeScale,
                             decimals = 0
                         )
                     ),
@@ -380,12 +454,12 @@ private fun CockpitDashContent(
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile(
-                    label = stringResource(R.string.ui_drv_current_power),
-                    value = powerText,
-                    unit = "kW",
+                    label = stringResource(R.string.ui_drv_trip_distance),
+                    value = tripDistText,
+                    unit = "km",
                     modifier = Modifier.weight(1f),
-                    accentColor = powerAccent,
-                    onClick = { onExplainMetric("power") }
+                    accentColor = colors.ok,
+                    onClick = { onExplainMetric("range") }
                 )
                 MetricTile(
                     label = stringResource(R.string.ui_drv_trip_avg_speed),
@@ -409,10 +483,18 @@ private fun CockpitDashContent(
                     value = rolling1kmText,
                     unit = "kWh/100",
                     modifier = Modifier.weight(1f),
-                    accentColor = colors.warn,
+                    accentColor = instantAccent,
                     onClick = { onExplainMetric("consumption") }
                 )
             }
+            MetricTile(
+                label = stringResource(R.string.ui_drv_current_power),
+                value = powerText,
+                unit = "kW",
+                modifier = Modifier.fillMaxWidth(),
+                accentColor = powerAccent,
+                onClick = { onExplainMetric("power") }
+            )
 
             CanzeLineChart(
                 title = stringResource(R.string.ui_drv_chart_range_title),
@@ -423,6 +505,8 @@ private fun CockpitDashContent(
                         points = rangePoints,
                         color = colors.ok,
                         unit = "km",
+                        yMin = 0.0,
+                        yMax = maxRangeScale,
                         decimals = 0
                     )
                 ),
@@ -449,10 +533,22 @@ private fun DrivingOverviewContent(
         )
     )
     val colors = CanzeTokens.colors
+    val tripState by DrivingTripTracker.state.collectAsState()
     val soc = fields[Sid.SoC]?.value ?: Double.NaN
     val hvV = fields[Sid.TractionBatteryVoltage]?.value ?: Double.NaN
     val hvA = fields[Sid.TractionBatteryCurrent]?.value ?: Double.NaN
     val drivePowerKw = computeDrivePowerKw(hvV, hvA)
+    val effRange = RangeEstimator.resolveEffectiveRangeKm(
+        rawRangeKm = fields[Sid.RangeEstimate]?.takeIf { it.isValid }?.value,
+        availEnergyKwh = fields[Sid.AvailableEnergy]?.takeIf { it.isValid }?.value,
+        soc = soc.takeIf { !it.isNaN() },
+        soh = fields[Sid.SOH]?.takeIf { it.isValid }?.value,
+        tripAvgCons = tripState.tripAvgConsumptionKwh100,
+        carAvgCons = fields[Sid.AverageConsumption]?.takeIf { it.isValid }?.value ?: tripState.lastCarAvgConsumption
+    )
+    val ovRangeText = effRange?.let {
+        (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f km", it.km)
+    } ?: "-- km"
 
     val heroCard: @Composable (Modifier) -> Unit = { mod ->
         CanzeCard(modifier = mod, onClick = { onExplainMetric("soc") }) {
@@ -487,7 +583,7 @@ private fun DrivingOverviewContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${fields[Sid.RangeEstimate]?.formatInt() ?: "--"} km",
+                        text = ovRangeText,
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.ok
                     )
@@ -571,10 +667,11 @@ private fun ConsumptionContent(
     // Retain consumption values across disconnect using DrivingTripTracker fallback
     val avgCons = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
         ?: tripState.lastCarAvgConsumption
-    val bestCons = fields[Sid.BestAverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
+    val bestCons = fields[Sid.BestAverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.5 }
         ?: tripState.lastBestAvgConsumption
-    val worstCons = fields[Sid.WorstAverageConsumption]?.value?.takeIf { !it.isNaN() && it > 0.0 }
-        ?: tripState.lastWorstAvgConsumption
+    val worstConsRaw = fields[Sid.WorstAverageConsumption]?.value?.takeIf { !it.isNaN() && it >= 5.0 }
+        ?: tripState.lastWorstAvgConsumption?.takeIf { it >= 5.0 }
+    val worstCons = worstConsRaw?.takeIf { bestCons == null || it >= bestCons }
 
     // Reliable wheel torque computation for ZOE Q210
     val posTorque = fields[Sid.TotalPositiveTorque]?.value?.takeIf { !it.isNaN() && it.isFinite() }
@@ -593,22 +690,31 @@ private fun ConsumptionContent(
     val worstText = worstCons?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
     val torqueText = wheelTorqueNm?.let { String.format(Locale.US, "%.0f", it) } ?: "--"
 
+    val speedPts = history[Sid.RealSpeed].orEmpty()
+    val consPts = history[Sid.AverageConsumption].orEmpty().filter { it.value > 0.5 && it.value <= 99.9 }
+    val maxSpeedScale = niceCeil(speedPts.maxOfOrNull { it.value } ?: 0.0, 20.0, minVal = 60.0)
+    val maxConsScale = niceCeil(consPts.maxOfOrNull { it.value } ?: 0.0, 5.0, minVal = 25.0)
+
     val chart: @Composable (Int, Boolean) -> Unit = { heightDp, compact ->
         CanzeLineChart(
             title = stringResource(R.string.ui_drv_chart_speed_cons),
             series = listOf(
                 ChartSeries(
                     label = stringResource(R.string.ui_drv_speed),
-                    points = history[Sid.RealSpeed].orEmpty(),
+                    points = speedPts,
                     color = colors.charge,
                     unit = "km/h",
+                    yMin = 0.0,
+                    yMax = maxSpeedScale,
                     decimals = 0
                 ),
                 ChartSeries(
                     label = stringResource(R.string.ui_drv_consumption),
-                    points = history[Sid.AverageConsumption].orEmpty(),
+                    points = consPts,
                     color = colors.warn,
                     unit = "kWh/100",
+                    yMin = 0.0,
+                    yMax = maxConsScale,
                     decimals = 1
                 )
             ),
@@ -693,16 +799,27 @@ private fun RangeContent(
     isLandscape: Boolean
 ) {
     val fields = ObserveCanFields(
-        listOf(Sid.RangeEstimate, Sid.AvailableEnergy, Sid.AverageConsumption, Sid.SoC)
+        listOf(Sid.RangeEstimate, Sid.AvailableEnergy, Sid.AverageConsumption, Sid.SoC, Sid.SOH)
     )
     val tripState by DrivingTripTracker.state.collectAsState()
     val history by CanzeFieldBridge.history.collectAsState()
     var destKmText by remember { mutableStateOf("40") }
-    val carRange = fields[Sid.RangeEstimate]?.value ?: Double.NaN
+    val rawRange = fields[Sid.RangeEstimate]?.takeIf { it.isValid }?.value
     val availE = fields[Sid.AvailableEnergy]?.value ?: Double.NaN
+    val socVal = fields[Sid.SoC]?.takeIf { it.isValid }?.value
+    val sohVal = fields[Sid.SOH]?.takeIf { it.isValid }?.value
     val avgCons = fields[Sid.AverageConsumption]?.value?.takeIf { !it.isNaN() && it > 1.0 }
         ?: tripState.lastCarAvgConsumption
         ?: 15.0
+    val effRange = RangeEstimator.resolveEffectiveRangeKm(
+        rawRangeKm = rawRange,
+        availEnergyKwh = availE.takeIf { !it.isNaN() },
+        soc = socVal,
+        soh = sohVal,
+        tripAvgCons = tripState.tripAvgConsumptionKwh100,
+        carAvgCons = avgCons
+    )
+    val carRange = effRange?.km ?: Double.NaN
     val canzeRange = if (!availE.isNaN() && avgCons > 1.0) (availE / avgCons) * 100.0 else Double.NaN
     val destKm = destKmText.toDoubleOrNull() ?: 0.0
     val atDest = if (!carRange.isNaN()) carRange - destKm else Double.NaN
@@ -711,7 +828,8 @@ private fun RangeContent(
     val energyPoints = tripState.tripEnergySeries.ifEmpty { history[Sid.AvailableEnergy].orEmpty() }
     val socPoints = tripState.tripSocSeries.ifEmpty { history[Sid.SoC].orEmpty() }
     val tripSubtitle = if (tripState.tripDistanceKm >= 0.05) {
-        formatTripSubtitle(tripState.tripDistanceKm, tripState.tripMovingTimeMs)
+        val mins = (tripState.tripMovingTimeMs / 60_000L).toInt()
+        stringResource(R.string.ui_drv_trip_subtitle_fmt, String.format(Locale.US, "%.1f", tripState.tripDistanceKm), mins)
     } else {
         stringResource(R.string.ui_drv_trip_history_label)
     }

@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.loopingActualTab
+import lu.fisch.canze.ui.components.loopingNearestTargetPage
+import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,21 +25,28 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import lu.fisch.canze.R
 import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.bridge.FieldSnapshot
 import lu.fisch.canze.bridge.ObserveCanFields
 import lu.fisch.canze.classes.Sid
 import lu.fisch.canze.devices.Device
+import lu.fisch.canze.telemetry.ChargingCurveTracker
+import lu.fisch.canze.telemetry.DrivingTripTracker
+import lu.fisch.canze.telemetry.RangeEstimator
 import lu.fisch.canze.ui.components.CanzeCard
+import lu.fisch.canze.ui.components.CanzeChargingCurveChart
 import lu.fisch.canze.ui.components.CanzeLineChart
 import lu.fisch.canze.ui.components.ChartSeries
 import lu.fisch.canze.ui.components.KeyValueRow
@@ -64,7 +75,24 @@ fun ChargingHubScreen(
     onActiveScreenChanged: (String) -> Unit
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val scroll = rememberScrollState()
+    val tabCount = CHARGING_SUBTABS.size
+    val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
+    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedTab) {
+        if (currentTab != selectedTab) {
+            pagerState.animateScrollToPage(
+                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
+            )
+        }
+    }
+    LaunchedEffect(currentTab) {
+        if (currentTab != selectedTab) {
+            onSelectTab(currentTab)
+            onActiveScreenChanged(routeKeyForChargingTab(currentTab))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -75,29 +103,40 @@ fun ChargingHubScreen(
         if (!isLandscape) {
             SubtabIconBar(
                 items = CHARGING_SUBTABS,
-                selectedIndex = selectedTab,
+                selectedIndex = currentTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForChargingTab(idx))
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
+                        )
+                    }
                 }
             )
         }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(scroll),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            when (selectedTab) {
-                0 -> ChargingOverviewContent(onExplainMetric)
-                1 -> ChargingPredictionContent(onExplainMetric)
-                2 -> ChargingGraphsContent()
-                3 -> ChargingHistoryContent()
-                4 -> ChargingTechContent(onExplainMetric)
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { virtualPage ->
+            val page = loopingActualTab(virtualPage, tabCount)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (page) {
+                    0 -> ChargingOverviewContent(onExplainMetric)
+                    1 -> ChargingPredictionContent(onExplainMetric)
+                    2 -> ChargingGraphsContent()
+                    3 -> ChargingHistoryContent()
+                    4 -> ChargingTechContent(onExplainMetric)
+                }
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -250,7 +289,19 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MetricTile(stringResource(R.string.ui_chg_avail_energy), fields[Sid.AvailableEnergy]?.format(1) ?: "--", "kWh", Modifier.weight(1f), onClick = { onExplainMetric("avail_energy") })
-        MetricTile(stringResource(R.string.ui_chg_range), fields[Sid.RangeEstimate]?.formatInt() ?: "--", "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
+        val tripState by DrivingTripTracker.state.collectAsState()
+        val effRange = RangeEstimator.resolveEffectiveRangeKm(
+            rawRangeKm = fields[Sid.RangeEstimate]?.takeIf { it.isValid }?.value,
+            availEnergyKwh = fields[Sid.AvailableEnergy]?.takeIf { it.isValid }?.value,
+            soc = soc.takeIf { !it.isNaN() },
+            soh = fields[Sid.SOH]?.takeIf { it.isValid }?.value,
+            tripAvgCons = tripState.tripAvgConsumptionKwh100,
+            carAvgCons = tripState.lastCarAvgConsumption
+        )
+        val rangeVal = effRange?.let {
+            (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f", it.km)
+        } ?: "--"
+        MetricTile(stringResource(R.string.ui_chg_range), rangeVal, "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
     }
 }
 
@@ -294,10 +345,15 @@ private fun ChargingPredictionContent(onExplainMetric: (String) -> Unit) {
 private fun ChargingGraphsContent() {
     ObserveBcbSession()
     ObserveCanFields(
-        listOf(Sid.ChargingPower, Sid.DcPowerIn, Sid.ACPilotAmps, Sid.ACPilot, Sid.AvailableEnergy, Sid.HvTemp)
+        listOf(Sid.SoC, Sid.ChargingPower, Sid.DcPowerIn, Sid.ACPilotAmps, Sid.ACPilot, Sid.AvailableEnergy, Sid.HvTemp)
     )
     val history by CanzeFieldBridge.history.collectAsState()
+    val curvePoints by ChargingCurveTracker.points.collectAsState()
     val colors = CanzeTokens.colors
+    CanzeChargingCurveChart(
+        title = stringResource(R.string.ui_chg_curve_title),
+        points = curvePoints
+    )
     CanzeLineChart(
         title = stringResource(R.string.ui_chg_chart_power_pilot),
         series = listOf(

@@ -57,7 +57,7 @@
 # 654,42,51,1,0,0,km,,,ff,Available Distance
 654.42,7ec,24,39,1,0,0,km,223451,623451,ff,Estimated kilometric cruising range sent to MMI
 # 656,48,55,1,40,0,°C,,,e2,External Temp
-656.48,763,110,117,1,40,0,°C,2143,6143,ff,External Temp
+656.48,764,110,117,1,40,0,°C,2143,6143,ff,External Temp
 # 658,33,39,1,0,0,%,,,ff,Battery Health
 658.33,7bb,72,79,0.5,0,0,%,2161,6161,ff,Battery Health
 # 673,0,0,1,0,0,,,,ff,Speed pressure misadaptation

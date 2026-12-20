@@ -43,6 +43,7 @@ import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.config.AppConfigStore
 import lu.fisch.canze.dtc.DtcGuideRepository
 import lu.fisch.canze.help.HelpRepository
+import lu.fisch.canze.telemetry.ChargingCurveTracker
 import lu.fisch.canze.telemetry.DrivingTripTracker
 import lu.fisch.canze.telemetry.LanSyncWorker
 import lu.fisch.canze.telemetry.TelemetryCollector
@@ -106,6 +107,7 @@ fun CanzeApp() {
         CanzeFieldBridge.refreshConnectionState()
         TelemetryCollector.start(context)
         DrivingTripTracker.start(context)
+        ChargingCurveTracker.init(context)
         if (initialConfig.autoSyncEnabled && initialConfig.apiKey.isNotBlank()) {
             LanSyncWorker.schedulePeriodic(context, initialConfig.wifiOnlySync)
         }

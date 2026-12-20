@@ -25,13 +25,15 @@ data class DrivingSampleInput(
     val worstAvgConsumption: Double? = null,
     val chargingStatus: Int? = null,
     val plugConnected: Int? = null,
-    val chargingPowerKw: Double? = null
+    val chargingPowerKw: Double? = null,
+    val soh: Double? = null
 )
 
 @Serializable
 data class RollingSegment(
     val distKm: Double,
-    val energyKwh: Double
+    val energyKwh: Double,
+    val timestampMs: Long = 0L
 )
 
 @Serializable
@@ -43,6 +45,7 @@ data class DrivingTripState(
     val tripDistanceKm: Double = 0.0,
     val tripEnergyUsedKwh: Double = 0.0,
     val startAvailEnergyKwh: Double? = null,
+    val tripStartRangeKm: Double? = null,
     val tripAvgSpeedKmh: Double? = null,
     val tripAvgConsumptionKwh100: Double? = null,
     val rolling1kmConsumptionKwh100: Double? = null,
@@ -55,7 +58,11 @@ data class DrivingTripState(
     val rollingSegments: List<RollingSegment> = emptyList(),
     val lastMovingMs: Long = 0L,
     val lastSeriesRecordMs: Long = 0L
-)
+) {
+    /** Alias reflecting the responsive hybrid 150 m / 12 s instantaneous window. */
+    val instantConsumptionKwh100: Double?
+        get() = rolling1kmConsumptionKwh100
+}
 
 /**
  * Pure-Kotlin trip & rolling-1km consumption engine for live driving telemetry.
@@ -97,7 +104,8 @@ class DrivingTripEngine {
         // Always update last known car consumption metrics when valid
         val carAvg = input.carAvgConsumption.validPositiveOrNull(prev.lastCarAvgConsumption)
         val bestAvg = input.bestAvgConsumption.validPositiveOrNull(prev.lastBestAvgConsumption)
-        val worstAvg = input.worstAvgConsumption.validPositiveOrNull(prev.lastWorstAvgConsumption)
+        val worstAvgRaw = input.worstAvgConsumption.takeIf { it.isFiniteNonNull() && it!! >= 5.0 && it <= 99.9 }
+        val worstAvg = worstAvgRaw ?: prev.lastWorstAvgConsumption
 
         val acPower = input.chargingPowerKw ?: 0.0
         val rawHvKw = if (input.hvVoltage.isFiniteNonNull() && input.hvCurrent.isFiniteNonNull()) {
@@ -152,16 +160,16 @@ class DrivingTripEngine {
             val newDistKm = working.tripDistanceKm + distDeltaKm
             val newEnergyKwh = working.tripEnergyUsedKwh + energyDeltaKwh
 
-            // Rolling 1 km deque
+            // Hybrid instantaneous consumption rolling window (150 m OR 12 s)
             val segs = if (drivePowerKw != null && distDeltaKm > 0.0) {
-                trimRollingSegments(working.rollingSegments + RollingSegment(distDeltaKm, energyDeltaKwh))
+                trimRollingSegments(working.rollingSegments + RollingSegment(distDeltaKm, energyDeltaKwh, now), now)
             } else {
-                working.rollingSegments
+                trimRollingSegments(working.rollingSegments, now)
             }
 
             val rollingDist = segs.sumOf { it.distKm }
             val rollingEnergy = segs.sumOf { it.energyKwh }
-            val rollingCons = if (rollingDist >= MIN_ROLLING_DIST_KM) {
+            val rollingCons = if (rollingDist >= MIN_INSTANT_DIST_KM) {
                 ((rollingEnergy / rollingDist) * 100.0).coerceIn(-50.0, 99.9)
             } else {
                 working.rolling1kmConsumptionKwh100
@@ -189,8 +197,13 @@ class DrivingTripEngine {
                 tripLastUpdateMs = now
             )
         } else if (working.tripActive) {
-            // Keep trip timestamp updated while parked briefly so dtMs stays bounded on resume
-            working = working.copy(tripLastUpdateMs = now)
+            // Keep trip timestamp updated while parked briefly so dtMs stays bounded on resume.
+            // Clear instantaneous consumption after > 10 s stationary to avoid showing stale values.
+            val stationaryTooLong = working.lastMovingMs > 0L && (now - working.lastMovingMs) > STATIONARY_CLEAR_INSTANT_MS
+            working = working.copy(
+                tripLastUpdateMs = now,
+                rolling1kmConsumptionKwh100 = if (stationaryTooLong) null else working.rolling1kmConsumptionKwh100
+            )
         }
 
         // Derive trip average speed
@@ -220,7 +233,17 @@ class DrivingTripEngine {
         // Record full-trip series points (every >= 5s or when value changes noticeably)
         val energyVal = input.availEnergyKwh.takeIfFinite()
         val socVal = input.soc.takeIfFinite()
-        val rangeVal = input.rangeKm.takeIfFinite()
+        val effectiveRange = RangeEstimator.resolveEffectiveRangeKm(
+            rawRangeKm = input.rangeKm.takeIfFinite(),
+            availEnergyKwh = energyVal,
+            soc = socVal,
+            soh = input.soh.takeIfFinite(),
+            tripAvgCons = tripAvgCons,
+            carAvgCons = carAvg
+        )
+        val rangeVal = effectiveRange?.km
+
+        val startRange = working.tripStartRangeKm ?: rangeVal
 
         val timeElapsed = now - working.lastSeriesRecordMs >= SERIES_RECORD_INTERVAL_MS
         val energyChanged = energyVal != null && (working.tripEnergySeries.lastOrNull()?.value?.let { kotlin.math.abs(it - energyVal) >= 0.05 } ?: true)
@@ -249,6 +272,7 @@ class DrivingTripEngine {
         }
 
         working = working.copy(
+            tripStartRangeKm = startRange,
             tripAvgSpeedKmh = tripAvgSpeed,
             tripAvgConsumptionKwh100 = tripAvgCons,
             tripEnergySeries = eSeries,
@@ -260,20 +284,25 @@ class DrivingTripEngine {
         return working
     }
 
-    private fun trimRollingSegments(segments: List<RollingSegment>): List<RollingSegment> {
-        var totalDist = segments.sumOf { it.distKm }
-        if (totalDist <= ROLLING_WINDOW_KM) return segments
+    private fun trimRollingSegments(segments: List<RollingSegment>, nowMs: Long): List<RollingSegment> {
         val mutable = segments.toMutableList()
-        while (mutable.isNotEmpty() && totalDist > ROLLING_WINDOW_KM) {
+        // Drop segments older than the max time window (when timestamp is available)
+        mutable.removeAll { it.timestampMs > 0L && (nowMs - it.timestampMs) > INSTANT_ROLLING_WINDOW_MS }
+        var totalDist = mutable.sumOf { it.distKm }
+        if (totalDist <= INSTANT_ROLLING_WINDOW_KM) return mutable
+        while (mutable.isNotEmpty() && totalDist > INSTANT_ROLLING_WINDOW_KM) {
             val first = mutable[0]
-            val excess = totalDist - ROLLING_WINDOW_KM
+            val excess = totalDist - INSTANT_ROLLING_WINDOW_KM
             if (first.distKm <= excess) {
                 mutable.removeAt(0)
                 totalDist -= first.distKm
             } else {
                 val keepFrac = (first.distKm - excess) / first.distKm
-                mutable[0] = RollingSegment(first.distKm * keepFrac, first.energyKwh * keepFrac)
-                totalDist = ROLLING_WINDOW_KM
+                mutable[0] = first.copy(
+                    distKm = first.distKm * keepFrac,
+                    energyKwh = first.energyKwh * keepFrac
+                )
+                totalDist = INSTANT_ROLLING_WINDOW_KM
             }
         }
         return mutable
@@ -302,8 +331,12 @@ class DrivingTripEngine {
 
     companion object {
         const val TRIP_IDLE_RESET_MS = 3 * 60 * 1000L
-        const val ROLLING_WINDOW_KM = 1.0
-        const val MIN_ROLLING_DIST_KM = 0.15
+        const val INSTANT_ROLLING_WINDOW_KM = 0.15
+        const val INSTANT_ROLLING_WINDOW_MS = 12_000L
+        const val MIN_INSTANT_DIST_KM = 0.02
+        const val STATIONARY_CLEAR_INSTANT_MS = 10_000L
+        const val ROLLING_WINDOW_KM = INSTANT_ROLLING_WINDOW_KM
+        const val MIN_ROLLING_DIST_KM = MIN_INSTANT_DIST_KM
         const val MIN_AVG_SPEED_TIME_MS = 5_000L
         const val MIN_AVG_SPEED_DIST_KM = 0.05
         const val MIN_AVG_CONS_DIST_KM = 0.10
@@ -398,7 +431,8 @@ object DrivingTripTracker {
             worstAvgConsumption = num(Sid.WorstAverageConsumption),
             chargingStatus = num(Sid.ChargingStatusDisplay)?.toInt(),
             plugConnected = num(Sid.PlugConnected)?.toInt(),
-            chargingPowerKw = num(Sid.ChargingPower)
+            chargingPowerKw = num(Sid.ChargingPower),
+            soh = num(Sid.SOH)
         )
         val shouldPersist = now - lastPersistedMs >= PERSIST_THROTTLE_MS
         val (updated, persisted) = synchronized(engineLock) {

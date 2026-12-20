@@ -17,7 +17,7 @@ BACKEND_BASE = "http://127.0.0.1:8124/api/v1"
 STATIC_URL = "/zoe_panel_static"
 
 _ALLOWED_RE = re.compile(
-    r"^(summary|trips|trips/[A-Za-z0-9_-]+|charges|charges/[A-Za-z0-9_-]+|places|places/[A-Za-z0-9_-]+|export/trips\.csv|export/charges\.csv)$"
+    r"^(summary|trips|trips/[A-Za-z0-9_-]+|charges|charges/[A-Za-z0-9_-]+|costs|expenses|expenses/[A-Za-z0-9_-]+|places|places/[A-Za-z0-9_-]+|export/trips\.csv|export/charges\.csv)$"
 )
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         frontend_url_path="zoe-history",
         sidebar_title="Renault ZOE",
         sidebar_icon="mdi:car-electric",
-        module_url=f"{STATIC_URL}/zoe-ha-panel.js",
+        module_url=f"{STATIC_URL}/zoe-ha-panel.js?v=14",
         require_admin=False,
     )
     return True

@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.loopingActualTab
+import lu.fisch.canze.ui.components.loopingNearestTargetPage
+import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +104,24 @@ fun DiagnosticsHubScreen(
     onActiveScreenChanged: (String) -> Unit
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val tabCount = DIAG_SUBTABS.size
+    val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
+    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedTab) {
+        if (currentTab != selectedTab) {
+            pagerState.animateScrollToPage(
+                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
+            )
+        }
+    }
+    LaunchedEffect(currentTab) {
+        if (currentTab != selectedTab) {
+            onSelectTab(currentTab)
+            onActiveScreenChanged(routeKeyForDiagnosticsTab(currentTab))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -109,16 +132,25 @@ fun DiagnosticsHubScreen(
         if (!isLandscape) {
             SubtabIconBar(
                 items = DIAG_SUBTABS,
-                selectedIndex = selectedTab,
+                selectedIndex = currentTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForDiagnosticsTab(idx))
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
+                        )
+                    }
                 }
             )
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) { virtualPage ->
+            when (loopingActualTab(virtualPage, tabCount)) {
                 0 -> DtcDiagnosticsContent(dtcRepo, onOpenLegacyDtc)
                 1 -> TiresContent()
                 2 -> ClimateContent(onExplainMetric)

@@ -73,3 +73,7 @@ apm_modules/
 .kotlin/
 apm.yml
 apm.lock.yaml
+
+# Python
+__pycache__/
+*.py[cod]

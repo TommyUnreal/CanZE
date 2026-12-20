@@ -33,7 +33,9 @@
     <string name="ui_drv_current_power">Power draw</string>
     <string name="ui_drv_trip_avg_speed">Trip avg speed</string>
     <string name="ui_drv_trip_avg_cons">Trip avg</string>
-    <string name="ui_drv_rolling_1km_cons">Last 1 km</string>
+    <string name="ui_drv_rolling_1km_cons">Instant consumption</string>
+    <string name="ui_drv_trip_distance">Trip distance</string>
+    <string name="ui_drv_trip_subtitle_fmt">Trip %1$s km • %2$d min</string>
     <string name="ui_drv_chart_range_title">Range history (km)</string>
     <string name="ui_drv_avail_energy_trip">Available energy &amp; SoC (trip)</string>
     <string name="ui_drv_trip_history_label">Trip history (0–22 kWh / 0–100%)</string>
@@ -102,6 +104,9 @@
     <string name="ui_chg_reached">Reached</string>
     <string name="ui_chg_target_fmt">Target %1$d %%</string>
     <string name="ui_chg_chart_power_pilot">Charging power (kW) &amp; Pilot (A)</string>
+    <string name="ui_chg_curve_title">Charging curve (kW vs SoC)</string>
+    <string name="ui_chg_curve_waiting">Charging curve will appear while charging (kW vs SoC %).</string>
+    <string name="ui_chg_curve_peak_avg_fmt">Peak %1$.1f kW • Avg %2$.1f kW</string>
     <string name="ui_chg_chart_power">Power</string>
     <string name="ui_chg_chart_pilot">Pilot</string>
     <string name="ui_chg_chart_energy_temp">Available energy (kWh) &amp; Temp (°C)</string>

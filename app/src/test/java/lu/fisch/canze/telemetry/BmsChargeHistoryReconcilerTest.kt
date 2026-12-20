@@ -122,4 +122,27 @@ class BmsChargeHistoryReconcilerTest {
         assertEquals(90.0, charge.endSoc, 0.01)
         assertEquals(22.0, charge.maxBatteryTemp, 0.01)
     }
+
+    @Test
+    fun rejectsPhantomZeroToSixtyJumpFromSleepSentinelBaseline() {
+        val baseline = ChargeBaseline(
+            timestampMs = 1_000_000L,
+            soc = 0.0,
+            availEnergyKwh = 0.0,
+            odometerKm = 44182.0,
+            totalChargedKwh = 1250.0,
+            totalChargeCount = 125
+        )
+        val current = ReconcileInput(
+            timestampMs = 1_000_000L + 30 * 60_000L,
+            soc = 59.82,
+            availEnergyKwh = 9.19,
+            odometerKm = 44182.0,
+            speedKmh = 0.0,
+            batteryTempAvg = 11.0,
+            totalChargedKwh = 1250.0,
+            totalChargeCount = 125
+        )
+        assertNull(BmsChargeHistoryReconciler.reconcile(baseline, current))
+    }
 }

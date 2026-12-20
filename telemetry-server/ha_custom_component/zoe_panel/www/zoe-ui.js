@@ -685,10 +685,34 @@ const STYLES = `
     padding: 20px 22px;
     width: 100%;
     max-width: 440px;
+    max-height: 90vh;
+    overflow-y: auto;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.22);
   }
+  .modal-lg { max-width: 520px; }
   .modal label { display: block; font-size: 12px; font-weight: 500; color: var(--z-text-muted); margin: 12px 0 4px; }
   .modal input, .modal select { width: 100%; }
+  .modal textarea {
+    width: 100%;
+    resize: vertical;
+    min-height: 68px;
+    font: inherit;
+    background: var(--z-surface-2);
+    color: var(--z-text);
+    border: 1px solid var(--z-border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .modal-err {
+    color: var(--z-crit);
+    background: var(--z-crit-soft);
+    border: 1px solid rgba(220, 38, 38, 0.28);
+    border-radius: 8px;
+    font-size: 12.5px;
+    padding: 8px 10px;
+    margin-top: 10px;
+    display: none;
+  }
   .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
 
   .badge {
@@ -729,6 +753,9 @@ const ICONS = {
   moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
   info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`,
   download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  wallet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
 };
 
 const CHART_RANGES = [
@@ -750,9 +777,60 @@ const I18N = {
     tab_overview: "Overview",
     tab_trips: "Trips",
     tab_charges: "Charging",
+    tab_costs: "Costs",
     tab_charts: "Charts",
     tab_battery: "Battery",
     tab_settings: "Settings",
+    id_col: "ID",
+    copy_id_hint: "Click to copy full ID",
+    copied_id: "ID copied",
+    merged_segments_fmt: "merged segments",
+    confirm_delete_trip: "Delete this trip permanently?",
+    confirm_delete_charge: "Delete this charging session permanently?",
+    confirm_delete_expense: "Delete this expense permanently?",
+    costs_total_title: "Total operating cost",
+    costs_charging_title: "Charging cost",
+    costs_service_title: "Service & maintenance",
+    costs_per_km_title: "Cost per km",
+    costs_averages_title: "Lifetime & overall averages",
+    costs_km_charging: "Charging / km",
+    costs_km_service: "Service / km",
+    costs_km_total: "Total / km",
+    costs_100km_charging: "Charging / 100 km",
+    costs_100km_total: "Total / 100 km",
+    costs_avg_kwh_price: "Avg. price / kWh",
+    costs_avg_month_chg: "Avg. month (charging)",
+    costs_avg_month_total: "Avg. month (total)",
+    costs_avg_per_charge: "Avg. per charge",
+    costs_effective_dist: "Effective distance",
+    costs_monthly_chart: "Monthly total costs (CZK)",
+    costs_by_category: "Breakdown by category",
+    costs_expenses_title: "Service & maintenance records",
+    costs_no_expenses: "No service or maintenance expenses logged yet.",
+    costs_title_ph: "e.g. Tire change, wipers…",
+    costs_amount_ph: "Amount",
+    costs_odo_ph: "Odometer km",
+    costs_note_ph: "Optional note…",
+    costs_edit_expense: "Edit expense",
+    costs_modal_add_title: "Add service / maintenance record",
+    costs_what: "What (service / item)",
+    costs_where: "Where (shop / service)",
+    costs_where_ph: "e.g. Tire shop, Renault service, Auto Kelly…",
+    costs_how_much: "How much",
+    costs_where_col: "Where",
+    costs_converted_preview: "Converted total:",
+    costs_cat_charging: "Charging",
+    costs_cat_service: "Service",
+    costs_cat_tires: "Tires",
+    costs_cat_insurance: "Insurance",
+    costs_cat_inspection: "Inspection (STK)",
+    costs_cat_accessories: "Accessories",
+    costs_cat_other: "Other",
+    costs_records_word: "records",
+    costs_month_count_fmt: "months",
+    costs_fill_required: "Please enter a title, date, and valid amount.",
+    costs_save_failed: "Failed to save expense:",
+    costs_delete_failed: "Failed to delete:",
     departure: "Departure",
     arrival: "Arrival",
     pauses: "Pauses",
@@ -921,9 +999,60 @@ const I18N = {
     tab_overview: "Přehled",
     tab_trips: "Jízdy",
     tab_charges: "Nabíjení",
+    tab_costs: "Náklady",
     tab_charts: "Grafy",
     tab_battery: "Baterie",
     tab_settings: "Nastavení",
+    id_col: "ID",
+    copy_id_hint: "Kliknutím zkopírujete celé ID",
+    copied_id: "ID zkopírováno",
+    merged_segments_fmt: "sloučené segmenty",
+    confirm_delete_trip: "Opravdu trvale smazat tuto jízdu?",
+    confirm_delete_charge: "Opravdu trvale smazat toto nabíjení?",
+    confirm_delete_expense: "Opravdu trvale smazat tento náklad?",
+    costs_total_title: "Celkové náklady provozu",
+    costs_charging_title: "Náklady na nabíjení",
+    costs_service_title: "Servis a údržba",
+    costs_per_km_title: "Cena za 1 km",
+    costs_averages_title: "Průměry provozu — celkem a za celou dobu",
+    costs_km_charging: "Elektřina / km",
+    costs_km_service: "Servis / km",
+    costs_km_total: "Celkem / km",
+    costs_100km_charging: "Elektřina / 100 km",
+    costs_100km_total: "Celkem / 100 km",
+    costs_avg_kwh_price: "Prům. cena / kWh",
+    costs_avg_month_chg: "Prům. měsíc (nabíjení)",
+    costs_avg_month_total: "Prům. měsíc (celkem)",
+    costs_avg_per_charge: "Průměr na nabití",
+    costs_effective_dist: "Ujetá vzdálenost",
+    costs_monthly_chart: "Měsíční náklady celkem (CZK)",
+    costs_by_category: "Rozpad podle kategorie",
+    costs_expenses_title: "Evidence servisu a údržby",
+    costs_no_expenses: "Zatím nejsou zapsány žádné servisní náklady.",
+    costs_title_ph: "např. Výměna pneu, stěrače…",
+    costs_amount_ph: "Částka",
+    costs_odo_ph: "Odometr km",
+    costs_note_ph: "Volitelná poznámka…",
+    costs_edit_expense: "Upravit náklad",
+    costs_modal_add_title: "Nový záznam servisu a údržby",
+    costs_what: "Co (úkon / položka)",
+    costs_where: "Kde (servis / obchod)",
+    costs_where_ph: "např. Pneuservis, Renault servis, Auto Kelly…",
+    costs_how_much: "Kolik",
+    costs_where_col: "Kde",
+    costs_converted_preview: "Celkem po přepočtu:",
+    costs_cat_charging: "Nabíjení",
+    costs_cat_service: "Servis",
+    costs_cat_tires: "Pneumatiky",
+    costs_cat_insurance: "Pojištění",
+    costs_cat_inspection: "STK / Emise",
+    costs_cat_accessories: "Doplňky",
+    costs_cat_other: "Ostatní",
+    costs_records_word: "záznamů",
+    costs_month_count_fmt: "měsíců",
+    costs_fill_required: "Vyplňte název, datum a platnou částku.",
+    costs_save_failed: "Uložení nákladu selhalo:",
+    costs_delete_failed: "Smazání selhalo:",
     departure: "Odjezd",
     arrival: "Příjezd",
     pauses: "Pauzy",
@@ -1150,6 +1279,7 @@ class ZoeTelemetryApp extends HTMLElement {
     this.summary = null;
     this.tripsData = { items: [], total: 0, filtered_totals: {}, available_months: [] };
     this.chargesData = { items: [], total: 0, filtered_totals: {}, available_months: [] };
+    this.costsData = null;
     this.tripFilter = { month: "", q: "", offset: 0, limit: 25 };
     this.chargeFilter = { month: "", q: "", offset: 0, limit: 25 };
     this.loading = false;
@@ -1309,6 +1439,7 @@ class ZoeTelemetryApp extends HTMLElement {
       this.summary = await this.api("GET", "summary");
       if (this.tab === "trips") await this.loadTrips(false);
       if (this.tab === "charges") await this.loadCharges(false);
+      if (this.tab === "costs") await this.loadCosts(false);
     } catch (e) {
       this.error = `Chyba načtení dat: ${e.message}`;
     } finally {
@@ -1337,6 +1468,11 @@ class ZoeTelemetryApp extends HTMLElement {
     if (rerender) this.render();
   }
 
+  async loadCosts(rerender = true) {
+    this.costsData = await this.api("GET", "costs");
+    if (rerender) this.render();
+  }
+
   async switchTab(tab) {
     this.tab = tab;
     this.error = "";
@@ -1344,6 +1480,7 @@ class ZoeTelemetryApp extends HTMLElement {
     try {
       if (tab === "trips") await this.loadTrips();
       if (tab === "charges") await this.loadCharges();
+      if (tab === "costs") await this.loadCosts();
       if (tab === "overview" || tab === "months" || tab === "battery") {
         this.summary = await this.api("GET", "summary");
         this.render();
@@ -1823,6 +1960,7 @@ class ZoeTelemetryApp extends HTMLElement {
           <div class="table-wrap"><table>
             <thead>
               <tr>
+                <th>${this.t("id_col")}</th>
                 <th>${this.t("departure")}</th>
                 <th>${this.t("arrival")}</th>
                 <th>${this.t("duration")}</th>
@@ -1841,8 +1979,14 @@ class ZoeTelemetryApp extends HTMLElement {
               </tr>
             </thead>
             <tbody>
-              ${items.map((t) => `
+              ${items.map((t) => {
+                const shortId = t.short_id || `T-${String(t.id || "").slice(0, 8)}`;
+                const idTip = t.merged_ids && t.merged_ids.length > 1
+                  ? `${t.id}\n(${this.t("merged_segments_fmt")}: ${t.merged_ids.join(", ")})\n${this.t("copy_id_hint")}`
+                  : `${t.id}\n${this.t("copy_id_hint")}`;
+                return `
                 <tr>
+                  <td><button class="badge mono" data-copy-id="${esc(t.id)}" title="${esc(idTip)}" style="cursor:pointer;">${esc(shortId)}</button></td>
                   <td>${fmtTs(t.start_time_ms, lang)}</td>
                   <td>${fmtTs(t.end_time_ms, lang)}</td>
                   <td>${t.duration_min !== null && t.duration_min !== undefined ? `${t.duration_min} min` : "--"}</td>
@@ -1861,7 +2005,8 @@ class ZoeTelemetryApp extends HTMLElement {
                   <td>${fmtInt(t.end_odometer_km, "--", lang)} <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
                   <td>${t.note ? `<div class="note" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;" title="${esc(t.note)}">${esc(t.note)}</div>` : "—"}</td>
                   <td><button class="btn btn-icon" data-edit-trip="${esc(t.id)}" title="${this.t("edit_trip")}" aria-label="${this.t("edit_trip")}">${ICONS.edit}</button></td>
-                </tr>`).join("")}
+                </tr>`;
+              }).join("")}
             </tbody>
           </table></div>
           <div class="pager">
@@ -1909,6 +2054,7 @@ class ZoeTelemetryApp extends HTMLElement {
           <div class="table-wrap"><table>
             <thead>
               <tr>
+                <th>${this.t("id_col")}</th>
                 <th>${this.t("date_time")}</th>
                 <th>${this.t("duration")}</th>
                 <th>${this.t("place")}</th>
@@ -1918,6 +2064,7 @@ class ZoeTelemetryApp extends HTMLElement {
                 <th>${this.t("max_kw")}</th>
                 <th>${this.t("avg_kw")}</th>
                 <th>${this.t("max_temp")}</th>
+                <th>${this.t("outside_temp")}</th>
                 <th>Odo (km)</th>
                 <th>${this.t("note_col")}</th>
                 <th></th>
@@ -1930,8 +2077,13 @@ class ZoeTelemetryApp extends HTMLElement {
                 const costCell = c.converted_total_cost !== null && c.converted_total_cost !== undefined
                   ? `<div><strong>${fmtNum(c.converted_total_cost, 2)} ${esc(targetCur)}</strong></div>${srcCur !== targetCur && c.source_total_cost !== null ? `<div class="note">${fmtNum(c.source_total_cost, 2)} ${esc(srcCur)}</div>` : ""}`
                   : "--";
+                const shortId = c.short_id || `C-${String(c.id || "").slice(0, 8)}`;
+                const idTip = c.merged_ids && c.merged_ids.length > 1
+                  ? `${c.id}\n(${this.t("merged_segments_fmt")}: ${c.merged_ids.length})\n${c.merged_ids.join(", ")}\n${this.t("copy_id_hint")}`
+                  : `${c.id}\n${this.t("copy_id_hint")}`;
                 return `
                 <tr>
+                  <td><button class="badge mono" data-copy-id="${esc(c.id)}" title="${esc(idTip)}" style="cursor:pointer;">${esc(shortId)}</button>${c.segment_count > 1 ? `<div class="note">(${c.segment_count}×)</div>` : ""}</td>
                   <td>${fmtTs(c.start_time_ms, lang)}</td>
                   <td>${c.duration_min !== null && c.duration_min !== undefined ? `${c.duration_min} min` : "--"}</td>
                   <td>
@@ -1944,6 +2096,7 @@ class ZoeTelemetryApp extends HTMLElement {
                   <td class="ok"><strong>${fmtNum(c.max_power_kw, 1)}</strong></td>
                   <td>${fmtNum(c.avg_power_kw, 1)}</td>
                   <td>${fmtNum(c.max_battery_temp, 0)}</td>
+                  <td>${c.avg_outside_temp !== null && c.avg_outside_temp !== undefined ? `${fmtNum(c.avg_outside_temp, 0)} °C` : "—"}</td>
                   <td>${fmtInt(c.odometer_km, "--", lang)}</td>
                   <td>${c.note ? `<div class="note" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;" title="${esc(c.note)}">${esc(c.note)}</div>` : "—"}</td>
                   <td><button class="btn btn-icon" data-edit-charge="${esc(c.id)}" title="${this.t("edit_charge")}" aria-label="${this.t("edit_charge")}">${ICONS.edit}</button></td>
@@ -1958,6 +2111,157 @@ class ZoeTelemetryApp extends HTMLElement {
               <button class="btn btn-sm" id="charge-next" ${pageEnd >= cd.total ? "disabled" : ""}>${this.t("next")}</button>
             </div>
           </div>` : `<div class="empty">${ICONS.info}<span>${this.t("no_charges_filter")}</span></div>`}
+      </div>
+    `;
+  }
+
+  renderCosts() {
+    const lang = this.resolveLang();
+    const cd = this.costsData || { currency: "CZK", totals: {}, averages: {}, by_category: [], monthly_costs: [], expenses: [] };
+    const t = cd.totals || {};
+    const a = cd.averages || {};
+    const cur = cd.currency || "CZK";
+    const expenses = cd.expenses || [];
+    const byCat = cd.by_category || [];
+    const monthly = cd.monthly_costs || [];
+    const categories = ["service", "tires", "insurance", "inspection", "accessories", "other"];
+    const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
+    const catLabel = (cat) => this.t(`costs_cat_${cat}`) || cat;
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    return `
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">${this.t("costs_total_title")}</span>
+            <span class="kpi-icon icon-accent">${ICONS.wallet}</span>
+          </div>
+          <div class="kpi-val">${fmtNum(t.total_cost, 2)}<span class="kpi-unit">${esc(cur)}</span></div>
+          <div class="kpi-sub">${fmtNum(t.effective_distance_km, 1)} km • ${t.months_active || 0} ${this.t("costs_month_count_fmt")}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">${this.t("costs_charging_title")}</span>
+            <span class="kpi-icon icon-ok">${ICONS.charges}</span>
+          </div>
+          <div class="kpi-val blue">${fmtNum(t.charging_cost, 2)}<span class="kpi-unit">${esc(cur)}</span></div>
+          <div class="kpi-sub">${fmtNum(t.charged_kwh, 2)} kWh • ${a.avg_price_per_kwh !== null && a.avg_price_per_kwh !== undefined ? `${fmtNum(a.avg_price_per_kwh, 2)} ${esc(cur)}/kWh` : "--"}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">${this.t("costs_service_title")}</span>
+            <span class="kpi-icon icon-warn">${ICONS.edit}</span>
+          </div>
+          <div class="kpi-val">${fmtNum(t.service_cost, 2)}<span class="kpi-unit">${esc(cur)}</span></div>
+          <div class="kpi-sub">${t.expense_count || 0} ${this.t("costs_records_word")}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">${this.t("costs_per_km_title")}</span>
+            <span class="kpi-icon icon-muted">${ICONS.gauge}</span>
+          </div>
+          <div class="kpi-val ok">${a.cost_per_km_total !== null && a.cost_per_km_total !== undefined ? fmtNum(a.cost_per_km_total, 2) : "--"}<span class="kpi-unit">${esc(cur)}/km</span></div>
+          <div class="kpi-sub">${this.t("costs_km_charging")}: ${a.cost_per_km_charging !== null && a.cost_per_km_charging !== undefined ? `${fmtNum(a.cost_per_km_charging, 2)} ${esc(cur)}` : "--"}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>${ICONS.gauge}<span>${this.t("costs_averages_title")}</span></h2>
+          <span class="badge">${this.t("costs_effective_dist")}: ${fmtNum(t.effective_distance_km, 1)} km</span>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:0;">
+          <div class="vital">
+            <span class="vital-label">${this.t("costs_km_charging")}</span>
+            <div class="vital-value blue">${a.cost_per_km_charging !== null && a.cost_per_km_charging !== undefined ? fmtNum(a.cost_per_km_charging, 2) : "--"}<span class="vital-unit">${esc(cur)}/km</span></div>
+            <div class="kpi-sub">${this.t("costs_100km_charging")}: ${a.cost_per_100km_charging !== null && a.cost_per_100km_charging !== undefined ? `${fmtNum(a.cost_per_100km_charging, 1)} ${esc(cur)}` : "--"}</div>
+          </div>
+          <div class="vital">
+            <span class="vital-label">${this.t("costs_km_service")}</span>
+            <div class="vital-value warn">${a.cost_per_km_service !== null && a.cost_per_km_service !== undefined ? fmtNum(a.cost_per_km_service, 2) : "--"}<span class="vital-unit">${esc(cur)}/km</span></div>
+            <div class="kpi-sub">${t.expense_count || 0} ${this.t("costs_records_word")}</div>
+          </div>
+          <div class="vital">
+            <span class="vital-label">${this.t("costs_km_total")}</span>
+            <div class="vital-value ok">${a.cost_per_km_total !== null && a.cost_per_km_total !== undefined ? fmtNum(a.cost_per_km_total, 2) : "--"}<span class="vital-unit">${esc(cur)}/km</span></div>
+            <div class="kpi-sub">${this.t("costs_100km_total")}: ${a.cost_per_100km_total !== null && a.cost_per_100km_total !== undefined ? `${fmtNum(a.cost_per_100km_total, 1)} ${esc(cur)}` : "--"}</div>
+          </div>
+          <div class="vital">
+            <span class="vital-label">${this.t("costs_avg_month_total")}</span>
+            <div class="vital-value">${a.avg_cost_per_month_total !== null && a.avg_cost_per_month_total !== undefined ? fmtNum(a.avg_cost_per_month_total, 0) : "--"}<span class="vital-unit">${esc(cur)}</span></div>
+            <div class="kpi-sub">${this.t("costs_avg_month_chg")}: ${a.avg_cost_per_month_charging !== null && a.avg_cost_per_month_charging !== undefined ? `${fmtNum(a.avg_cost_per_month_charging, 0)} ${esc(cur)}` : "--"} • ${this.t("costs_avg_per_charge")}: ${a.avg_cost_per_charge !== null && a.avg_cost_per_charge !== undefined ? `${fmtNum(a.avg_cost_per_charge, 1)} ${esc(cur)}` : "--"}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>${ICONS.months}<span>${this.t("costs_monthly_chart")}</span></h2>
+          </div>
+          ${this.renderBarChart(monthly, "total_cost", "var(--z-accent)", cur)}
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>${ICONS.wallet}<span>${this.t("costs_by_category")}</span></h2>
+          </div>
+          ${byCat.length ? `
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              ${byCat.map((item) => `
+                <div>
+                  <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+                    <span><strong>${esc(catLabel(item.category))}</strong> <span style="color:var(--z-text-muted);">(${item.count})</span></span>
+                    <span><strong>${fmtNum(item.amount, 2)} ${esc(cur)}</strong> <span style="color:var(--z-text-muted);">(${fmtNum(item.share_pct, 1)} %)</span></span>
+                  </div>
+                  <div class="progress-track" style="height:6px;">
+                    <div class="progress-fill sm ${item.category === "charging" ? "fill-accent" : "fill-warn"}" style="width:${Math.max(2, Math.min(100, Number(item.share_pct || 0))).toFixed(1)}%;"></div>
+                  </div>
+                </div>`).join("")}
+            </div>` : `<div class="empty">${ICONS.info}<span>${this.t("costs_no_expenses")}</span></div>`}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>${ICONS.edit}<span>${this.t("costs_expenses_title")} (${expenses.length})</span></h2>
+          <button class="btn btn-primary btn-sm" id="exp-open-add">${ICONS.plus}<span>${this.t("add_btn")}</span></button>
+        </div>
+        ${expenses.length ? `
+          <div class="table-wrap"><table>
+            <thead>
+              <tr>
+                <th>${this.t("id_col")}</th>
+                <th>${this.t("date")}</th>
+                <th>${this.t("type")}</th>
+                <th>${this.t("name")}</th>
+                <th>${this.t("costs_where_col")}</th>
+                <th>${this.t("costs_amount_ph")}</th>
+                <th>${this.t("odometer")}</th>
+                <th>${this.t("note_col")}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${expenses.map((e) => `
+                <tr>
+                  <td><button class="badge mono" data-copy-id="${esc(e.id)}" title="${esc(e.id)}" style="cursor:pointer;">${esc(e.short_id || `E-${String(e.id || "").slice(0, 8)}`)}</button></td>
+                  <td>${fmtDateShort(e.date_ms, lang)}</td>
+                  <td><span class="badge">${esc(catLabel(e.category))}</span></td>
+                  <td><strong>${esc(e.title)}</strong></td>
+                  <td>${e.location ? esc(e.location) : "—"}</td>
+                  <td>
+                    <div><strong>${fmtNum(e.converted_amount, 2)} ${esc(e.target_currency || cur)}</strong></div>
+                    ${(e.currency && e.currency !== (e.target_currency || cur)) ? `<div class="note">${fmtNum(e.amount, 2)} ${esc(e.currency)}</div>` : ""}
+                  </td>
+                  <td>${e.odometer_km !== null && e.odometer_km !== undefined ? `${fmtInt(e.odometer_km, "--", lang)} km` : "—"}</td>
+                  <td>${e.note ? `<div class="note" title="${esc(e.note)}">${esc(e.note)}</div>` : "—"}</td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-icon" data-edit-expense="${esc(e.id)}" title="${this.t("costs_edit_expense")}">${ICONS.edit}</button>
+                    <button class="btn btn-icon btn-danger" data-del-expense="${esc(e.id)}" title="${this.t("delete_btn")}">${ICONS.trash}</button>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table></div>` : `<div class="empty">${ICONS.info}<span>${this.t("costs_no_expenses")}</span></div>`}
       </div>
     `;
   }
@@ -2157,6 +2461,7 @@ class ZoeTelemetryApp extends HTMLElement {
         <div class="modal-bg" id="modal-bg">
           <div class="modal">
             <h2 style="margin-bottom:4px;">${this.t("modal_edit_trip")} — ${fmtTs(t.start_time_ms, lang)}</h2>
+            <div class="mono" style="font-size:11px;color:var(--z-text-muted);margin-bottom:8px;word-break:break-all;">ID: ${esc(t.id)}${t.segment_count > 1 ? ` (${t.segment_count}× ${this.t("merged_segments_fmt")})` : ""}</div>
             <label>${this.t("modal_from")}</label>
             <input id="m-start-place" value="${esc(t.start_place || t.resolved_start_place || "")}" placeholder="${this.t("modal_from_ph")}" />
             <label>${this.t("modal_to")}</label>
@@ -2167,9 +2472,12 @@ class ZoeTelemetryApp extends HTMLElement {
               ${t.start_lat !== null && t.start_lat !== undefined ? `<button class="btn btn-sm" id="m-save-start-gps">${this.t("save_start_gps")}</button>` : ""}
               ${t.end_lat !== null && t.end_lat !== undefined ? `<button class="btn btn-sm" id="m-save-end-gps">${this.t("save_end_gps")}</button>` : ""}
             </div>
-            <div class="modal-actions">
-              <button class="btn" id="m-cancel">${this.t("cancel")}</button>
-              <button class="btn btn-primary" id="m-save">${this.t("save")}</button>
+            <div class="modal-actions" style="justify-content:space-between;">
+              <button class="btn btn-danger" id="m-delete-trip">${ICONS.trash}<span>${this.t("delete_btn")}</span></button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="m-cancel">${this.t("cancel")}</button>
+                <button class="btn btn-primary" id="m-save">${this.t("save")}</button>
+              </div>
             </div>
           </div>
         </div>`;
@@ -2187,6 +2495,7 @@ class ZoeTelemetryApp extends HTMLElement {
         <div class="modal-bg" id="modal-bg">
           <div class="modal">
             <h2 style="margin-bottom:4px;">${this.t("modal_edit_charge")} — ${fmtTs(c.start_time_ms, lang)}</h2>
+            <div class="mono" style="font-size:11px;color:var(--z-text-muted);margin-bottom:6px;word-break:break-all;">ID: ${esc(c.id)}${c.segment_count > 1 ? ` (${c.segment_count}× ${this.t("merged_segments_fmt")})` : ""}</div>
             <div style="font-size:12px;color:var(--z-text-muted);margin-bottom:10px;">${fmtNum(kwh, 2)} kWh</div>
             <label>${this.t("modal_charge_place")}</label>
             <input id="m-place" value="${esc(c.place || c.resolved_place || "")}" placeholder="${this.t("modal_charge_ph")}" />
@@ -2227,9 +2536,66 @@ class ZoeTelemetryApp extends HTMLElement {
             <div style="margin-top:12px;">
               ${c.lat !== null && c.lat !== undefined ? `<button class="btn btn-sm" id="m-save-charge-gps">${this.t("save_charge_gps")}</button>` : ""}
             </div>
-            <div class="modal-actions">
-              <button class="btn" id="m-cancel">${this.t("cancel")}</button>
-              <button class="btn btn-primary" id="m-save">${this.t("save")}</button>
+            <div class="modal-actions" style="justify-content:space-between;">
+              <button class="btn btn-danger" id="m-delete-charge">${ICONS.trash}<span>${this.t("delete_btn")}</span></button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="m-cancel">${this.t("cancel")}</button>
+                <button class="btn btn-primary" id="m-save">${this.t("save")}</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+    if (this.modal.type === "expense") {
+      const isCreate = this.modal.mode === "create";
+      const e = this.modal.item || {};
+      const categories = ["service", "tires", "insurance", "inspection", "accessories", "other"];
+      const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
+      const catLabel = (cat) => this.t(`costs_cat_${cat}`) || cat;
+      const dateStr = e.date_ms ? new Date(e.date_ms).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+      return `
+        <div class="modal-bg" id="modal-bg">
+          <div class="modal modal-lg">
+            <h2 style="margin-bottom:${isCreate ? "10px" : "4px"};">${isCreate ? this.t("costs_modal_add_title") : this.t("costs_edit_expense")}</h2>
+            ${isCreate ? "" : `<div class="mono" style="font-size:11px;color:var(--z-text-muted);margin-bottom:8px;word-break:break-all;">ID: ${esc(e.id)}</div>`}
+            <label>${this.t("costs_what")} *</label>
+            <input id="me-title" value="${esc(e.title || "")}" placeholder="${this.t("costs_title_ph")}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div>
+                <label>${this.t("type")}</label>
+                <select id="me-cat">
+                  ${categories.map((cat) => `<option value="${cat}" ${(e.category || "service") === cat ? "selected" : ""}>${esc(catLabel(cat))}</option>`).join("")}
+                </select>
+              </div>
+              <div>
+                <label>${this.t("costs_where")}</label>
+                <input id="me-location" value="${esc(e.location || "")}" placeholder="${this.t("costs_where_ph")}" />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div><label>${this.t("date")}</label><input id="me-date" type="date" value="${dateStr}" /></div>
+              <div><label>${this.t("odometer")} (km)</label><input id="me-odo" type="number" step="1" value="${esc(e.odometer_km ?? "")}" placeholder="${this.t("costs_odo_ph")}" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1.4fr 1fr 0.9fr;gap:10px;">
+              <div><label>${this.t("costs_how_much")} *</label><input id="me-amount" type="number" step="any" value="${esc(e.amount ?? "")}" placeholder="0" /></div>
+              <div>
+                <label>${this.t("currency")}</label>
+                <select id="me-currency">
+                  ${currencies.map((cur) => `<option value="${cur}" ${(e.currency || "CZK") === cur ? "selected" : ""}>${cur}</option>`).join("")}
+                </select>
+              </div>
+              <div><label>${this.t("exchange_rate")}</label><input id="me-rate" type="number" step="any" value="${esc(e.exchange_rate ?? 1)}" /></div>
+            </div>
+            <div id="me-cost-preview" style="margin-top:8px;font-size:13px;font-weight:600;color:var(--z-accent);"></div>
+            <label>${this.t("modal_note")}</label>
+            <textarea id="me-note" rows="2" placeholder="${this.t("costs_note_ph")}">${esc(e.note || "")}</textarea>
+            <div class="modal-err" id="me-error"></div>
+            <div class="modal-actions"${isCreate ? "" : ` style="justify-content:space-between;"`}>
+              ${isCreate ? "" : `<button class="btn btn-danger" id="me-delete">${ICONS.trash}<span>${this.t("delete_btn")}</span></button>`}
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="m-cancel">${this.t("cancel")}</button>
+                <button class="btn btn-primary" id="me-save">${this.t("save")}</button>
+              </div>
             </div>
           </div>
         </div>`;
@@ -2295,6 +2661,7 @@ class ZoeTelemetryApp extends HTMLElement {
       ["overview", this.t("tab_overview"), ICONS.overview],
       ["trips", this.t("tab_trips"), ICONS.trips],
       ["charges", this.t("tab_charges"), ICONS.charges],
+      ["costs", this.t("tab_costs"), ICONS.wallet],
       ["months", this.t("tab_charts"), ICONS.months],
       ["battery", this.t("tab_battery"), ICONS.battery],
       ["settings", this.t("tab_settings"), ICONS.pin],
@@ -2304,6 +2671,7 @@ class ZoeTelemetryApp extends HTMLElement {
     if (this.tab === "overview") body = this.renderOverview();
     else if (this.tab === "trips") body = this.renderTrips();
     else if (this.tab === "charges") body = this.renderCharges();
+    else if (this.tab === "costs") body = this.renderCosts();
     else if (this.tab === "months") body = this.renderMonths();
     else if (this.tab === "battery") body = this.renderBattery();
     else if (this.tab === "settings") body = this.renderSettings();
@@ -2434,6 +2802,63 @@ class ZoeTelemetryApp extends HTMLElement {
       });
     });
 
+    root.querySelectorAll("[data-copy-id]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        const idVal = el.dataset.copyId || "";
+        try {
+          await navigator.clipboard?.writeText(idVal);
+        } catch (_) {}
+        const orig = el.textContent;
+        el.textContent = this.t("copied_id");
+        setTimeout(() => { el.textContent = orig; }, 1200);
+      });
+    });
+
+    // Costs / Expenses handlers
+    root.getElementById("exp-open-add")?.addEventListener("click", () => {
+      const odoRaw = this.summary?.latest_sample?.odometer_km ?? this.summary?.latest_snapshot?.odometer_km;
+      const defaultOdo = odoRaw !== null && odoRaw !== undefined && !Number.isNaN(Number(odoRaw))
+        ? Math.round(Number(odoRaw))
+        : "";
+      this.modal = {
+        type: "expense",
+        mode: "create",
+        item: {
+          date_ms: Date.now(),
+          category: "service",
+          title: "",
+          location: "",
+          amount: "",
+          currency: "CZK",
+          exchange_rate: 1,
+          odometer_km: defaultOdo,
+          note: "",
+        },
+      };
+      this.render();
+    });
+    root.querySelectorAll("[data-edit-expense]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const item = ((this.costsData || {}).expenses || []).find((x) => x.id === el.dataset.editExpense);
+        if (item) {
+          this.modal = { type: "expense", mode: "edit", item };
+          this.render();
+        }
+      });
+    });
+    root.querySelectorAll("[data-del-expense]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        if (!window.confirm(this.t("confirm_delete_expense"))) return;
+        try {
+          await this.api("DELETE", `expenses/${encodeURIComponent(el.dataset.delExpense)}`);
+          await this.loadCosts();
+        } catch (e) {
+          this.error = `${this.t("costs_delete_failed")} ${e.message}`;
+          this.render();
+        }
+      });
+    });
+
     // Places management
     root.getElementById("pl-add")?.addEventListener("click", async () => {
       const name = root.getElementById("pl-name").value.trim();
@@ -2524,6 +2949,18 @@ class ZoeTelemetryApp extends HTMLElement {
         this.summary = await this.api("GET", "summary");
         await this.loadTrips();
       });
+      root.getElementById("m-delete-trip")?.addEventListener("click", async () => {
+        if (!window.confirm(this.t("confirm_delete_trip"))) return;
+        try {
+          await this.api("DELETE", `trips/${encodeURIComponent(t.id)}`);
+          this.modal = null;
+          this.summary = await this.api("GET", "summary");
+          await this.loadTrips();
+        } catch (e) {
+          this.error = `${this.t("costs_delete_failed")} ${e.message}`;
+          this.render();
+        }
+      });
     }
     if (this.modal && this.modal.type === "charge") {
       const c = this.modal.item;
@@ -2595,6 +3032,113 @@ class ZoeTelemetryApp extends HTMLElement {
         await this.api("POST", "places", { name, lat: c.lat, lon: c.lon, radius_m: 150, kind: "charger" });
         this.summary = await this.api("GET", "summary");
         await this.loadCharges();
+      });
+      root.getElementById("m-delete-charge")?.addEventListener("click", async () => {
+        if (!window.confirm(this.t("confirm_delete_charge"))) return;
+        try {
+          await this.api("DELETE", `charges/${encodeURIComponent(c.id)}`);
+          this.modal = null;
+          this.summary = await this.api("GET", "summary");
+          await this.loadCharges();
+        } catch (e) {
+          this.error = `${this.t("costs_delete_failed")} ${e.message}`;
+          this.render();
+        }
+      });
+    }
+    if (this.modal && this.modal.type === "expense") {
+      const isCreate = this.modal.mode === "create";
+      const e = this.modal.item || {};
+      const errEl = root.getElementById("me-error");
+      const updateExpPreview = () => {
+        const prevEl = root.getElementById("me-cost-preview");
+        if (!prevEl) return;
+        const amtRaw = root.getElementById("me-amount")?.value;
+        const amount = amtRaw !== "" && amtRaw !== undefined ? parseFloat(amtRaw) : NaN;
+        const cur = root.getElementById("me-currency")?.value || "CZK";
+        const rate = parseFloat(root.getElementById("me-rate")?.value) || 1;
+        if (Number.isNaN(amount) || amount < 0) {
+          prevEl.textContent = "";
+          return;
+        }
+        const converted = amount * rate;
+        if (cur === "CZK" && rate === 1) {
+          prevEl.textContent = `${this.t("costs_converted_preview")} ${fmtNum(converted, 2)} CZK`;
+        } else {
+          prevEl.textContent = `${this.t("costs_converted_preview")} ${fmtNum(amount, 2)} ${cur} → ${fmtNum(converted, 2)} CZK`;
+        }
+      };
+      root.getElementById("me-currency")?.addEventListener("change", (ev) => {
+        if (ev.target.value === "CZK") {
+          const rateInput = root.getElementById("me-rate");
+          if (rateInput) rateInput.value = "1";
+        }
+        updateExpPreview();
+      });
+      ["me-amount", "me-rate"].forEach((id) => {
+        root.getElementById(id)?.addEventListener("input", updateExpPreview);
+        root.getElementById(id)?.addEventListener("change", updateExpPreview);
+      });
+      updateExpPreview();
+
+      root.getElementById("me-save")?.addEventListener("click", async () => {
+        const dateStr = root.getElementById("me-date")?.value;
+        const category = root.getElementById("me-cat")?.value || "service";
+        const title = root.getElementById("me-title")?.value.trim() || "";
+        const location = root.getElementById("me-location")?.value.trim() || null;
+        const amount = parseFloat(root.getElementById("me-amount")?.value);
+        const currency = root.getElementById("me-currency")?.value || "CZK";
+        const exchange_rate = parseFloat(root.getElementById("me-rate")?.value) || 1;
+        const odoRaw = root.getElementById("me-odo")?.value;
+        const odometer_km = odoRaw !== "" && odoRaw !== undefined ? parseFloat(odoRaw) : null;
+        const note = root.getElementById("me-note")?.value.trim() || null;
+        const date_ms = dateStr ? new Date(`${dateStr}T12:00:00`).getTime() : (e.date_ms || Date.now());
+        if (!title || Number.isNaN(amount) || amount < 0 || Number.isNaN(date_ms)) {
+          if (errEl) {
+            errEl.textContent = this.t("costs_fill_required");
+            errEl.style.display = "block";
+          }
+          return;
+        }
+        const payload = {
+          date_ms, category, title, location, amount, currency,
+          exchange_rate, target_currency: "CZK",
+          odometer_km: Number.isNaN(odometer_km) ? null : odometer_km,
+          note,
+        };
+        try {
+          if (isCreate) {
+            await this.api("POST", "expenses", payload);
+          } else {
+            await this.api("PUT", `expenses/${encodeURIComponent(e.id)}`, payload);
+          }
+          this.modal = null;
+          await this.loadCosts();
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = `${this.t("costs_save_failed")} ${err.message}`;
+            errEl.style.display = "block";
+          } else {
+            this.error = `${this.t("costs_save_failed")} ${err.message}`;
+            this.render();
+          }
+        }
+      });
+      root.getElementById("me-delete")?.addEventListener("click", async () => {
+        if (!window.confirm(this.t("confirm_delete_expense"))) return;
+        try {
+          await this.api("DELETE", `expenses/${encodeURIComponent(e.id)}`);
+          this.modal = null;
+          await this.loadCosts();
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = `${this.t("costs_delete_failed")} ${err.message}`;
+            errEl.style.display = "block";
+          } else {
+            this.error = `${this.t("costs_delete_failed")} ${err.message}`;
+            this.render();
+          }
+        }
       });
     }
     if (this.modal && this.modal.type === "place") {

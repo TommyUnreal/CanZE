@@ -213,8 +213,9 @@ object TelemetryCollector {
         val plug = num(Sid.PlugConnected)?.toInt()
         val chaPower = num(Sid.ChargingPower)
 
-        // Skip empty snapshots when car is disconnected/asleep
+        // Skip empty snapshots or known BMS sleep sentinel frames
         if (soc == null && odo == null && hvV == null && speed == null) return
+        if ((soh != null && soh > 105.0) || (hvTemp != null && hvTemp >= 75.0) || (hvV != null && hvV >= 480.0)) return
 
         val sample = TelemetrySampleEntity(
             id = UUID.randomUUID().toString(),
@@ -241,7 +242,7 @@ object TelemetryCollector {
         ).takeIf { it.isValid }
 
         val offlineCharge: ChargeSessionEntity?
-        val updatedBaseline: ChargeBaseline?
+        var updatedBaseline: ChargeBaseline?
         val events: TripChargeDetector.DetectionEvents
         val detectorStateSnap: TripChargeDetector.ActiveDetectorState
 
@@ -313,10 +314,34 @@ object TelemetryCollector {
                     outsideTemp = outsideTemp
                 )
             )
+            // Immediately advance persisted baseline when a live charge finishes so
+            // BmsChargeHistoryReconciler cannot re-emit an overlapping offline charge.
+            val finishedChg = events.finishedCharge
+            val effectiveBaseline = if (finishedChg != null) {
+                ChargeBaseline(
+                    timestampMs = now,
+                    soc = soc ?: finishedChg.endSoc,
+                    availEnergyKwh = availE ?: prevBaseline?.availEnergyKwh,
+                    odometerKm = odo ?: finishedChg.odometerKm ?: prevBaseline?.odometerKm,
+                    totalChargedKwh = totalKwh ?: prevBaseline?.totalChargedKwh,
+                    totalChargeCount = totalCount ?: prevBaseline?.totalChargeCount,
+                    lastBmsHistSignature = bmsSlot?.signature() ?: prevBaseline?.lastBmsHistSignature
+                ).also { lastBaseline = it }
+            } else {
+                updatedBaseline
+            }
             detectorStateSnap = detector.exportState()
+            effectiveBaseline?.let { saveBaseline(ctx, it) }
         }
 
-        updatedBaseline?.let { saveBaseline(ctx, it) }
+        val effectiveChargeKw = maxOf(
+            chaPower ?: 0.0,
+            if (plug == 1) (powerKw ?: 0.0) else 0.0
+        )
+        if (soc != null && effectiveChargeKw > ChargingCurveEngine.MIN_POWER_KW && (chaStatus == 3 || plug == 1)) {
+            ChargingCurveTracker.record(soc = soc, powerKw = effectiveChargeKw, tempC = hvTemp, timestampMs = now)
+        }
+
         saveDetectorState(ctx, detectorStateSnap)
 
         scope.launch {

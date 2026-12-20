@@ -59,6 +59,8 @@ object CanzeFieldBridge : FieldListener {
     private val lastHistoryRecordedMs = mutableMapOf<String, Long>()
     private val activeSubscriptions = mutableMapOf<String, Int>()
     private val subscriptionIntervals = mutableMapOf<String, Int>()
+    @Volatile
+    private var lastSleepSentinelMs: Long = 0L
     private val trackedHistorySids = setOf(
         Sid.RealSpeed,
         Sid.TractionBatteryVoltage,
@@ -92,15 +94,17 @@ object CanzeFieldBridge : FieldListener {
             val field = Fields.getInstance().getBySID(sid) ?: return
             field.addListener(this)
             MainActivity.device?.addApplicationField(field, effectiveInterval)
-            // Seed with current cached value immediately (preserve last valid value if cached is NaN)
+            // Seed with current cached value immediately (preserve last valid value if cached is NaN or implausible)
             val cachedValue = field.value
             val isValid = !cachedValue.isNaN() && cachedValue.isFinite()
+            val recentlyAsleep = (System.currentTimeMillis() - lastSleepSentinelMs) <= CanFieldSanitizer.SLEEP_SENTINEL_WINDOW_MS
+            val isPlausible = isValid && CanFieldSanitizer.isPlausibleValue(sid, cachedValue, _fields.value, recentlyAsleep)
             val existing = _fields.value[sid]
-            if (isValid || existing == null) {
+            if (isPlausible || existing == null) {
                 val snap = FieldSnapshot(
                     sid = sid,
-                    value = cachedValue,
-                    stringValue = field.printValue ?: "",
+                    value = if (isPlausible) cachedValue else Double.NaN,
+                    stringValue = if (isPlausible) (field.printValue ?: "") else "",
                     unit = field.unit ?: "",
                     name = field.name ?: sid,
                     lastUpdatedMs = System.currentTimeMillis()
@@ -155,9 +159,18 @@ object CanzeFieldBridge : FieldListener {
                 ?.setResolution(if (value.toInt() < 0x0800) 1.0 else 0.5)
         }
 
-        // Preserve last valid snapshot on NaN/disconnect glitches
-        if (!isValid && _fields.value[sid]?.isValid == true) {
-            return
+        // Preserve last valid snapshot on NaN/disconnect glitches or BMS sleep sentinels
+        if (!isValid) {
+            if (_fields.value[sid]?.isValid == true) return
+        } else {
+            if (CanFieldSanitizer.isSleepSentinelFrame(sid, value)) {
+                lastSleepSentinelMs = now
+                return
+            }
+            val recentlyAsleep = (now - lastSleepSentinelMs) <= CanFieldSanitizer.SLEEP_SENTINEL_WINDOW_MS
+            if (!CanFieldSanitizer.isPlausibleValue(sid, value, _fields.value, recentlyAsleep)) {
+                return
+            }
         }
 
         val snap = FieldSnapshot(

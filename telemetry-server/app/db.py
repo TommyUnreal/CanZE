@@ -5,6 +5,8 @@ import math
 import os
 import sqlite3
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -90,6 +92,7 @@ def _merge_trips(
             single["pause_min"] = 0
             single["segment_count"] = 1
             single["merged_ids"] = [single["id"]]
+            single["short_id"] = _short_id("T", single.get("id"))
             merged_list.append(single)
             continue
 
@@ -168,6 +171,7 @@ def _merge_trips(
         merged = dict(first)
         merged.update({
             "id": first["id"],
+            "short_id": _short_id("T", first.get("id")),
             "merged_ids": [l["id"] for l in legs],
             "segment_count": len(legs),
             "start_time_ms": start_ms,
@@ -201,20 +205,111 @@ def _merge_trips(
     return sorted(merged_list, key=lambda t: t.get("start_time_ms") or 0, reverse=True)
 
 
+def _short_id(prefix: str, raw_id: Optional[str]) -> str:
+    s = str(raw_id or "")
+    if s.startswith(("offline-", "backfill-")) and len(s) > 8:
+        return f"{prefix}-{s[-8:]}"
+    return f"{prefix}-{s[:8]}"
+
+
+def _fetch_nominatim_place(lat: float, lon: float) -> Optional[str]:
+    """Reverse-geocode GPS coordinates to a Czech municipality name via OSM Nominatim."""
+    params = urllib.parse.urlencode({
+        "format": "jsonv2",
+        "lat": f"{lat:.6f}",
+        "lon": f"{lon:.6f}",
+        "zoom": "10",
+        "accept-language": "cs",
+    })
+    url = f"https://nominatim.openstreetmap.org/reverse?{params}"
+    req = urllib.request.Request(url, headers={"User-Agent": "ZoeTelemetryDashboard/2.2"})
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            if resp.status != 200:
+                return None
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    addr = data.get("address") or {}
+    for key in ("municipality", "city", "town", "village", "hamlet", "suburb"):
+        val = (addr.get(key) or "").strip()
+        if val:
+            return val
+    return (data.get("name") or "").strip() or None
+
+
+def _is_sleep_sentinel(row: Dict[str, Any]) -> bool:
+    """Return True if a sample contains known ZOE Q210 BMS sleep sentinel values."""
+    soh = row.get("soh")
+    if soh is not None:
+        try:
+            if float(soh) > 105.0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    temp = row.get("battery_temp_avg") if "battery_temp_avg" in row else row.get("batteryTempAvg")
+    if temp is not None:
+        try:
+            if float(temp) >= 75.0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    hv_v = row.get("hv_voltage") if "hv_voltage" in row else row.get("hvVoltage")
+    if hv_v is not None:
+        try:
+            if float(hv_v) >= 480.0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def _parse_offline_base_ts(charge_id: Optional[str]) -> Optional[int]:
+    """Extract baseline timestamp ms from 'offline-<base_ts>-<curr_ts>' IDs."""
+    if not charge_id or not charge_id.startswith("offline-"):
+        return None
+    parts = charge_id.split("-")
+    if len(parts) < 3:
+        return None
+    try:
+        return int(parts[1])
+    except ValueError:
+        return None
+
+
+def _has_trip_between(
+    trip_intervals: Optional[List[tuple]],
+    start_ms: int,
+    end_ms: int,
+) -> bool:
+    if not trip_intervals:
+        return False
+    for ts_start, ts_end in trip_intervals:
+        if ts_start is None or ts_end is None:
+            continue
+        if ts_end >= start_ms and ts_start <= end_ms:
+            return True
+    return False
+
+
 def _merge_charges(
     charges: List[Dict[str, Any]],
     max_gap_min: int = 30,
+    same_odo_max_gap_min: int = 720,
     sample_stats_lookup: Optional[Any] = None,
+    trip_intervals: Optional[List[tuple]] = None,
 ) -> List[Dict[str, Any]]:
-    """Merge consecutive charging sessions at the same odometer separated by gaps <= max_gap_min.
+    """Merge consecutive charging sessions at the same odometer.
 
-    Prevents phone/app reconnects during a continuous charging session from appearing
-    as separate charging entries.
+    Merges when gap <= max_gap_min, OR when both sessions have the same odometer,
+    gap <= same_odo_max_gap_min (e.g. overnight 12h), and no driving trip occurred
+    between them. Avoids double-counting overlapping offline-* legs.
     """
     if not charges:
         return []
     ordered = sorted(charges, key=lambda c: (c.get("start_time_ms") or 0, c.get("end_time_ms") or 0))
     max_gap_ms = max_gap_min * 60 * 1000
+    same_odo_max_gap_ms = same_odo_max_gap_min * 60 * 1000
     groups: List[List[Dict[str, Any]]] = []
     for c in ordered:
         if not groups:
@@ -223,13 +318,25 @@ def _merge_charges(
         prev_group_end = max((g.get("end_time_ms") or g.get("start_time_ms") or 0) for g in groups[-1])
         prev_odo = next((g.get("odometer_km") for g in reversed(groups[-1]) if g.get("odometer_km") is not None), None)
         curr_odo = c.get("odometer_km")
+        curr_start = c.get("start_time_ms") or 0
         same_odo = (
             prev_odo is None
             or curr_odo is None
             or abs(float(curr_odo) - float(prev_odo)) <= 1.0
         )
-        gap_ms = (c.get("start_time_ms") or 0) - prev_group_end
+        gap_ms = curr_start - prev_group_end
+        should_merge = False
         if same_odo and gap_ms <= max_gap_ms:
+            should_merge = True
+        elif (
+            same_odo
+            and prev_odo is not None
+            and curr_odo is not None
+            and gap_ms <= same_odo_max_gap_ms
+            and not _has_trip_between(trip_intervals, prev_group_end, curr_start)
+        ):
+            should_merge = True
+        if should_merge:
             groups[-1].append(c)
         else:
             groups.append([c])
@@ -239,9 +346,9 @@ def _merge_charges(
         if len(legs) == 1:
             single = dict(legs[0])
             single["duration_min"] = _duration_min(single.get("start_time_ms"), single.get("end_time_ms"))
-            if sample_stats_lookup is not None and float(single.get("charged_kwh") or 0.0) <= 0.0:
+            if sample_stats_lookup is not None and (float(single.get("charged_kwh") or 0.0) <= 0.0 or single.get("avg_outside_temp") is None):
                 stats = sample_stats_lookup(single.get("start_time_ms"), single.get("end_time_ms"))
-                if stats and stats.get("charged_kwh") is not None and float(stats["charged_kwh"]) > 0.0:
+                if stats and stats.get("charged_kwh") is not None and float(single.get("charged_kwh") or 0.0) <= 0.0 and float(stats["charged_kwh"]) > 0.0:
                     single["charged_kwh"] = round(float(stats["charged_kwh"]), 3)
                 if stats and stats.get("max_power_kw") is not None and float(single.get("max_power_kw") or 0.0) <= 0.0:
                     single["max_power_kw"] = round(float(stats["max_power_kw"]), 2)
@@ -249,8 +356,11 @@ def _merge_charges(
                     single["avg_power_kw"] = round(float(stats["avg_power_kw"]), 2)
                 if stats and stats.get("max_battery_temp") is not None and float(single.get("max_battery_temp") or 0.0) <= 0.0:
                     single["max_battery_temp"] = round(float(stats["max_battery_temp"]), 1)
+                if stats and stats.get("avg_outside_temp") is not None and single.get("avg_outside_temp") is None:
+                    single["avg_outside_temp"] = round(float(stats["avg_outside_temp"]), 1)
             single["segment_count"] = 1
             single["merged_ids"] = [single["id"]] if single.get("id") else []
+            single["short_id"] = _short_id("C", single.get("id"))
             merged_list.append(single)
             continue
 
@@ -258,14 +368,37 @@ def _merge_charges(
         end_ms = max(int(l.get("end_time_ms") or l.get("start_time_ms") or 0) for l in legs)
         dur_min = _duration_min(start_ms, end_ms)
 
-        kwh_sum = sum(float(l.get("charged_kwh") or 0.0) for l in legs)
+        # Avoid double-counting overlapping offline-* legs whose baseline timestamp
+        # falls before the end of an earlier leg in the same merged group.
+        non_overlapping_kwh_sum = 0.0
+        active_legs: List[Dict[str, Any]] = []
+        covered_end_ms = 0
+        for idx, l in enumerate(legs):
+            ls = int(l.get("start_time_ms") or 0)
+            le = int(l.get("end_time_ms") or ls)
+            base_ts = _parse_offline_base_ts(l.get("id"))
+            overlaps_prev = idx > 0 and base_ts is not None and base_ts < covered_end_ms
+            if not overlaps_prev:
+                non_overlapping_kwh_sum += float(l.get("charged_kwh") or 0.0)
+                active_legs.append(l)
+            covered_end_ms = max(covered_end_ms, le)
+
         max_power = max((float(l.get("max_power_kw") or 0.0) for l in legs), default=0.0)
-        temps = [float(l["max_battery_temp"]) for l in legs if l.get("max_battery_temp") is not None and float(l["max_battery_temp"]) != 0.0]
-        max_temp = max(temps) if temps else max((float(l.get("max_battery_temp") or 0.0) for l in legs), default=0.0)
+        temps = [
+            float(l["max_battery_temp"])
+            for l in legs
+            if l.get("max_battery_temp") is not None
+            and float(l["max_battery_temp"]) != 0.0
+            and float(l["max_battery_temp"]) < 75.0
+        ]
+        max_temp = max(temps) if temps else max(
+            (float(l.get("max_battery_temp") or 0.0) for l in legs if float(l.get("max_battery_temp") or 0.0) < 75.0),
+            default=0.0,
+        )
 
         pwr_weighted = 0.0
         pwr_weight_sum = 0.0
-        for l in legs:
+        for l in (active_legs or legs):
             p = float(l.get("avg_power_kw") or 0.0)
             if p <= 0.0:
                 continue
@@ -276,7 +409,20 @@ def _merge_charges(
             pwr_weight_sum += w
         avg_power = (pwr_weighted / pwr_weight_sum) if pwr_weight_sum > 0 else 0.0
 
-        charged_kwh = kwh_sum
+        out_temp_weighted = 0.0
+        out_temp_weight_sum = 0.0
+        for l in legs:
+            ot = l.get("avg_outside_temp")
+            if ot is None:
+                continue
+            ls = int(l.get("start_time_ms") or 0)
+            le = int(l.get("end_time_ms") or ls)
+            w = float(max(60_000, le - ls))
+            out_temp_weighted += float(ot) * w
+            out_temp_weight_sum += w
+        avg_out_temp: Optional[float] = (out_temp_weighted / out_temp_weight_sum) if out_temp_weight_sum > 0 else None
+
+        charged_kwh = non_overlapping_kwh_sum
         if sample_stats_lookup is not None:
             stats = sample_stats_lookup(start_ms, end_ms)
             if stats:
@@ -292,6 +438,12 @@ def _merge_charges(
                 s_max_temp = stats.get("max_battery_temp")
                 if s_max_temp is not None and (max_temp == 0.0 or float(s_max_temp) > max_temp):
                     max_temp = float(s_max_temp)
+                s_out_temp = stats.get("avg_outside_temp")
+                if s_out_temp is not None and avg_out_temp is None:
+                    avg_out_temp = float(s_out_temp)
+
+        if avg_power <= 0.0 and charged_kwh > 0.0 and dur_min and dur_min > 0:
+            avg_power = min(43.0, charged_kwh / (dur_min / 60.0))
 
         start_soc = next((l.get("start_soc") for l in legs if l.get("start_soc") is not None), None)
         end_soc = next((l.get("end_soc") for l in reversed(legs) if l.get("end_soc") is not None), None)
@@ -328,6 +480,7 @@ def _merge_charges(
         merged = dict(legs[0])
         merged.update({
             "id": legs[0]["id"],
+            "short_id": _short_id("C", legs[0].get("id")),
             "merged_ids": [l["id"] for l in legs if l.get("id")],
             "segment_count": len(legs),
             "start_time_ms": start_ms,
@@ -339,6 +492,7 @@ def _merge_charges(
             "max_power_kw": round(max_power, 2),
             "avg_power_kw": round(avg_power, 2),
             "max_battery_temp": round(max_temp, 1),
+            "avg_outside_temp": round(avg_out_temp, 1) if avg_out_temp is not None else None,
             "odometer_km": odo,
             "lat": lat,
             "lon": lon,
@@ -457,6 +611,7 @@ class TelemetryDB:
                     max_power_kw REAL,
                     avg_power_kw REAL,
                     max_battery_temp REAL,
+                    avg_outside_temp REAL,
                     odometer_km REAL,
                     lat REAL,
                     lon REAL,
@@ -493,6 +648,31 @@ class TelemetryDB:
                     currency TEXT DEFAULT 'CZK',
                     provider TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS expenses (
+                    id TEXT PRIMARY KEY,
+                    vin TEXT NOT NULL,
+                    date_ms INTEGER NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'service',
+                    title TEXT NOT NULL,
+                    location TEXT,
+                    amount REAL NOT NULL,
+                    currency TEXT DEFAULT 'CZK',
+                    exchange_rate REAL DEFAULT 1.0,
+                    target_currency TEXT DEFAULT 'CZK',
+                    converted_amount REAL NOT NULL,
+                    odometer_km REAL,
+                    note TEXT
+                );
+                CREATE TABLE IF NOT EXISTS geocode_cache (
+                    lat_key TEXT NOT NULL,
+                    lon_key TEXT NOT NULL,
+                    name TEXT,
+                    updated_ms INTEGER NOT NULL,
+                    PRIMARY KEY (lat_key, lon_key)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date_ms DESC);
                 """
             )
             # Idempotent migrations for existing SQLite databases created before GPS/places/billing support
@@ -520,6 +700,8 @@ class TelemetryDB:
                 "ALTER TABLE places ADD COLUMN provider TEXT",
                 "ALTER TABLE samples ADD COLUMN outside_temp REAL",
                 "ALTER TABLE trips ADD COLUMN avg_outside_temp REAL",
+                "ALTER TABLE charges ADD COLUMN avg_outside_temp REAL",
+                "ALTER TABLE expenses ADD COLUMN location TEXT",
             ]
             for stmt in migrations:
                 try:
@@ -535,8 +717,12 @@ class TelemetryDB:
         charges: List[Dict[str, Any]],
         snapshots: List[Dict[str, Any]],
     ) -> Dict[str, int]:
+        ingested_samples = 0
         with self._connect() as conn:
             for s in samples:
+                if _is_sleep_sentinel(s):
+                    continue
+                ingested_samples += 1
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO samples (
@@ -598,9 +784,9 @@ class TelemetryDB:
                     """
                     INSERT INTO charges (
                         id, vin, start_time_ms, end_time_ms, start_soc, end_soc,
-                        charged_kwh, max_power_kw, avg_power_kw, max_battery_temp, odometer_km,
+                        charged_kwh, max_power_kw, avg_power_kw, max_battery_temp, avg_outside_temp, odometer_km,
                         lat, lon
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         vin = excluded.vin,
                         start_time_ms = excluded.start_time_ms,
@@ -611,6 +797,7 @@ class TelemetryDB:
                         max_power_kw = excluded.max_power_kw,
                         avg_power_kw = excluded.avg_power_kw,
                         max_battery_temp = excluded.max_battery_temp,
+                        avg_outside_temp = COALESCE(excluded.avg_outside_temp, charges.avg_outside_temp),
                         odometer_km = excluded.odometer_km,
                         lat = COALESCE(excluded.lat, charges.lat),
                         lon = COALESCE(excluded.lon, charges.lon)
@@ -618,7 +805,7 @@ class TelemetryDB:
                     (
                         c["id"], vin, c["startTimeMs"], c["endTimeMs"], c.get("startSoc"),
                         c.get("endSoc"), c.get("chargedKwh"), c.get("maxPowerKw"),
-                        c.get("avgPowerKw"), c.get("maxBatteryTemp"), c.get("odometerKm"),
+                        c.get("avgPowerKw"), c.get("maxBatteryTemp"), c.get("avgOutsideTemp"), c.get("odometerKm"),
                         c.get("lat"), c.get("lon"),
                     ),
                 )
@@ -643,7 +830,7 @@ class TelemetryDB:
                 )
 
         return {
-            "samples": len(samples),
+            "samples": ingested_samples,
             "trips": len(trips),
             "charges": len(charges),
             "snapshots": len(snapshots),
@@ -704,19 +891,63 @@ class TelemetryDB:
             cur = conn.execute("DELETE FROM places WHERE id = ?", (place_id,))
             return cur.rowcount > 0
 
-    def _enrich_trip(self, row: Dict[str, Any], places: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _reverse_geocode(
+        self,
+        conn: sqlite3.Connection,
+        lat: Optional[float],
+        lon: Optional[float],
+    ) -> Optional[str]:
+        if lat is None or lon is None:
+            return None
+        lat_key = f"{float(lat):.3f}"
+        lon_key = f"{float(lon):.3f}"
+        cached = conn.execute(
+            "SELECT name FROM geocode_cache WHERE lat_key = ? AND lon_key = ?",
+            (lat_key, lon_key),
+        ).fetchone()
+        if cached is not None:
+            return cached["name"] or None
+        if os.getenv("ZOE_GEOCODE_ENABLED", "true").lower() != "true":
+            return None
+        name = _fetch_nominatim_place(float(lat), float(lon))
+        if name:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO geocode_cache (lat_key, lon_key, name, updated_ms)
+                VALUES (?, ?, ?, ?)
+                """,
+                (lat_key, lon_key, name, int(time.time() * 1000)),
+            )
+            return name
+        return None
+
+    def _enrich_trip(
+        self,
+        row: Dict[str, Any],
+        places: List[Dict[str, Any]],
+        conn: Optional[sqlite3.Connection] = None,
+    ) -> Dict[str, Any]:
         r = dict(row)
         r["duration_min"] = _duration_min(r.get("start_time_ms"), r.get("end_time_ms"))
-        r["resolved_start_place"] = (r.get("start_place") or "").strip() or _resolve_place(
-            r.get("start_lat"), r.get("start_lon"), places
+        r["resolved_start_place"] = (
+            (r.get("start_place") or "").strip()
+            or _resolve_place(r.get("start_lat"), r.get("start_lon"), places)
+            or (self._reverse_geocode(conn, r.get("start_lat"), r.get("start_lon")) if conn is not None else None)
         )
-        r["resolved_end_place"] = (r.get("end_place") or "").strip() or _resolve_place(
-            r.get("end_lat"), r.get("end_lon"), places
+        r["resolved_end_place"] = (
+            (r.get("end_place") or "").strip()
+            or _resolve_place(r.get("end_lat"), r.get("end_lon"), places)
+            or (self._reverse_geocode(conn, r.get("end_lat"), r.get("end_lon")) if conn is not None else None)
         )
         r["month"] = _month_from_ms(r.get("start_time_ms"))
         return r
 
-    def _enrich_charge(self, row: Dict[str, Any], places: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _enrich_charge(
+        self,
+        row: Dict[str, Any],
+        places: List[Dict[str, Any]],
+        conn: Optional[sqlite3.Connection] = None,
+    ) -> Dict[str, Any]:
         r = dict(row)
         r["duration_min"] = _duration_min(r.get("start_time_ms"), r.get("end_time_ms"))
         gps_place = _resolve_place_obj(r.get("lat"), r.get("lon"), places)
@@ -724,7 +955,11 @@ class TelemetryDB:
         matched_place = _find_place_by_name(explicit_name, places) if explicit_name else gps_place
         if matched_place is None:
             matched_place = gps_place
-        r["resolved_place"] = explicit_name or (gps_place.get("name") if gps_place else None)
+        r["resolved_place"] = (
+            explicit_name
+            or (gps_place.get("name") if gps_place else None)
+            or (self._reverse_geocode(conn, r.get("lat"), r.get("lon")) if conn is not None else None)
+        )
         r["month"] = _month_from_ms(r.get("start_time_ms"))
 
         provider = (r.get("provider") or "").strip() or (matched_place.get("provider") if matched_place else None)
@@ -771,18 +1006,27 @@ class TelemetryDB:
             if not start_ms or not end_ms:
                 return None
             window = 60_000
+            sentinel_filter = (
+                "AND (soh IS NULL OR soh <= 105) "
+                "AND (battery_temp_avg IS NULL OR battery_temp_avg < 75) "
+                "AND (hv_voltage IS NULL OR hv_voltage < 480)"
+            )
             s0 = conn.execute(
-                """
+                f"""
                 SELECT avail_energy_kwh FROM samples
-                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ? AND avail_energy_kwh IS NOT NULL
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                  AND avail_energy_kwh IS NOT NULL AND avail_energy_kwh > 0
+                  {sentinel_filter}
                 ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
                 """,
                 (vin, start_ms - window, start_ms + window, start_ms),
             ).fetchone()
             s1 = conn.execute(
-                """
+                f"""
                 SELECT avail_energy_kwh FROM samples
-                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ? AND avail_energy_kwh IS NOT NULL
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                  AND avail_energy_kwh IS NOT NULL AND avail_energy_kwh > 0
+                  {sentinel_filter}
                 ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
                 """,
                 (vin, end_ms - window, end_ms + window, end_ms),
@@ -800,16 +1044,21 @@ class TelemetryDB:
             window = 60_000
             rows = conn.execute(
                 """
-                SELECT avail_energy_kwh, charging_power_kw, power_kw, plug_connected, battery_temp_avg
+                SELECT avail_energy_kwh, charging_power_kw, power_kw, plug_connected, battery_temp_avg, outside_temp
                 FROM samples
                 WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                  AND (soh IS NULL OR soh <= 105)
+                  AND (battery_temp_avg IS NULL OR battery_temp_avg < 75)
+                  AND (hv_voltage IS NULL OR hv_voltage < 480)
                 ORDER BY timestamp_ms ASC
                 """,
                 (vin, start_ms - window, end_ms + window),
             ).fetchall()
             if not rows:
                 return None
-            energies = [float(r["avail_energy_kwh"]) for r in rows if r["avail_energy_kwh"] is not None]
+            raw_energies = [float(r["avail_energy_kwh"]) for r in rows if r["avail_energy_kwh"] is not None]
+            has_nonzero = any(e > 1.0 for e in raw_energies)
+            energies = [e for e in raw_energies if e > 0.0] if has_nonzero else raw_energies
             powers: List[float] = []
             for r in rows:
                 cp = float(r["charging_power_kw"]) if r["charging_power_kw"] is not None else 0.0
@@ -817,14 +1066,50 @@ class TelemetryDB:
                 p = max(cp, hp, 0.0)
                 if p > 0.4:
                     powers.append(p)
-            temps = [float(r["battery_temp_avg"]) for r in rows if r["battery_temp_avg"] is not None]
+            temps = [float(r["battery_temp_avg"]) for r in rows if r["battery_temp_avg"] is not None and float(r["battery_temp_avg"]) < 75.0]
+            out_temps = [float(r["outside_temp"]) for r in rows if r["outside_temp"] is not None]
             return {
-                "charged_kwh": max(0.0, energies[-1] - energies[0]) if len(energies) >= 2 else None,
+                "charged_kwh": max(0.0, max(energies) - energies[0]) if len(energies) >= 2 else None,
                 "max_power_kw": max(powers) if powers else None,
                 "avg_power_kw": (sum(powers) / len(powers)) if powers else None,
                 "max_battery_temp": max(temps) if temps else None,
+                "avg_outside_temp": (sum(out_temps) / len(out_temps)) if out_temps else None,
             }
         return _lookup
+
+    def _is_phantom_offline_charge(self, conn: sqlite3.Connection, vin: str, row: Dict[str, Any]) -> bool:
+        cid = str(row.get("id") or "")
+        if not cid.startswith("offline-"):
+            return False
+        start_soc = float(row.get("start_soc") or 0.0)
+        end_soc = float(row.get("end_soc") or 0.0)
+        if start_soc != 0.0 or end_soc <= 5.0:
+            return False
+        max_temp = row.get("max_battery_temp")
+        if max_temp is not None and float(max_temp) >= 75.0:
+            return True
+        st_ms = int(row.get("start_time_ms") or 0)
+        if st_ms <= 0:
+            return False
+        window_ms = 5 * 60 * 1000
+        bad = conn.execute(
+            """
+            SELECT 1 FROM samples
+            WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+              AND (soh > 105 OR battery_temp_avg >= 75 OR hv_voltage >= 480)
+            LIMIT 1
+            """,
+            (vin, st_ms - window_ms, st_ms + window_ms),
+        ).fetchone()
+        return bad is not None
+
+    def _get_trip_intervals(self, conn: sqlite3.Connection, vin: str) -> List[tuple]:
+        return [
+            (r["start_time_ms"], r["end_time_ms"])
+            for r in conn.execute(
+                "SELECT start_time_ms, end_time_ms FROM trips WHERE vin = ?", (vin,)
+            ).fetchall()
+        ]
 
     def list_trips(
         self,
@@ -843,7 +1128,7 @@ class TelemetryDB:
                 ).fetchall()
             ]
             enriched = _merge_trips(
-                [self._enrich_trip(r, places) for r in rows],
+                [self._enrich_trip(r, places, conn=conn) for r in rows],
                 max_pause_min=30,
                 energy_lookup=self._make_energy_lookup(conn, vin),
             )
@@ -860,6 +1145,9 @@ class TelemetryDB:
                 or ql in (r.get("resolved_end_place") or "").lower()
                 or ql in (r.get("note") or "").lower()
                 or ql in (r.get("month") or "").lower()
+                or ql in str(r.get("id") or "").lower()
+                or ql in str(r.get("short_id") or "").lower()
+                or any(ql in str(mid).lower() for mid in (r.get("merged_ids") or []))
             ]
 
         total_dist = sum(float(r.get("distance_km") or 0.0) for r in filtered)
@@ -897,8 +1185,16 @@ class TelemetryDB:
                 ).fetchall()
             ]
             stats_lookup = self._make_charge_stats_lookup(conn, vin)
-            raw_enriched = [self._enrich_charge(r, places) for r in rows]
-            enriched = _merge_charges(raw_enriched, max_gap_min=30, sample_stats_lookup=stats_lookup)
+            trip_intervals = self._get_trip_intervals(conn, vin)
+            valid_rows = [r for r in rows if not self._is_phantom_offline_charge(conn, vin, r)]
+            raw_enriched = [self._enrich_charge(r, places, conn=conn) for r in valid_rows]
+            enriched = _merge_charges(
+                raw_enriched,
+                max_gap_min=30,
+                same_odo_max_gap_min=720,
+                sample_stats_lookup=stats_lookup,
+                trip_intervals=trip_intervals,
+            )
         available_months = sorted({r["month"] for r in enriched if r.get("month")}, reverse=True)
 
         filtered = enriched
@@ -911,6 +1207,9 @@ class TelemetryDB:
                 if ql in (r.get("resolved_place") or "").lower()
                 or ql in (r.get("note") or "").lower()
                 or ql in (r.get("month") or "").lower()
+                or ql in str(r.get("id") or "").lower()
+                or ql in str(r.get("short_id") or "").lower()
+                or any(ql in str(mid).lower() for mid in (r.get("merged_ids") or []))
             ]
 
         total_kwh = sum(float(r.get("charged_kwh") or 0.0) for r in filtered)
@@ -993,6 +1292,308 @@ class TelemetryDB:
             )
             return cur.rowcount > 0
 
+    def delete_trip(self, vin: str, trip_id: str) -> bool:
+        all_trips = self.list_trips(vin, limit=5000, offset=0)["items"]
+        target_ids = [trip_id]
+        for t in all_trips:
+            if t.get("id") == trip_id or t.get("short_id") == trip_id:
+                target_ids = list(t.get("merged_ids") or [trip_id])
+                break
+        with self._connect() as conn:
+            deleted = 0
+            for tid in target_ids:
+                cur = conn.execute("DELETE FROM trips WHERE vin = ? AND id = ?", (vin, tid))
+                deleted += cur.rowcount
+            return deleted > 0
+
+    def delete_charge(self, vin: str, charge_id: str) -> bool:
+        all_charges = self.list_charges(vin, limit=5000, offset=0)["items"]
+        target_ids = [charge_id]
+        for c in all_charges:
+            if c.get("id") == charge_id or c.get("short_id") == charge_id:
+                target_ids = list(c.get("merged_ids") or [charge_id])
+                break
+        with self._connect() as conn:
+            deleted = 0
+            for cid in target_ids:
+                cur = conn.execute("DELETE FROM charges WHERE vin = ? AND id = ?", (vin, cid))
+                deleted += cur.rowcount
+            return deleted > 0
+
+    def list_expenses(
+        self,
+        vin: str,
+        category: Optional[str] = None,
+        month: Optional[str] = None,
+        q: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM expenses WHERE vin = ? ORDER BY date_ms DESC", (vin,)
+                ).fetchall()
+            ]
+        items: List[Dict[str, Any]] = []
+        for r in rows:
+            r["month"] = _month_from_ms(r.get("date_ms"))
+            r["short_id"] = f"E-{str(r.get('id') or '')[:8]}"
+            if category and (r.get("category") or "") != category:
+                continue
+            if month and r.get("month") != month:
+                continue
+            if q:
+                ql = q.strip().lower()
+                if (
+                    ql not in (r.get("title") or "").lower()
+                    and ql not in (r.get("location") or "").lower()
+                    and ql not in (r.get("note") or "").lower()
+                    and ql not in (r.get("category") or "").lower()
+                    and ql not in str(r.get("id") or "").lower()
+                    and ql not in str(r.get("short_id") or "").lower()
+                ):
+                    continue
+            items.append(r)
+        return items
+
+    def upsert_expense(
+        self,
+        vin: str,
+        date_ms: int,
+        title: str,
+        amount: float,
+        category: str = "service",
+        location: Optional[str] = None,
+        currency: str = "CZK",
+        exchange_rate: float = 1.0,
+        target_currency: str = "CZK",
+        odometer_km: Optional[float] = None,
+        note: Optional[str] = None,
+        expense_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        eid = expense_id or str(uuid.uuid4())
+        clean_title = title.strip()
+        clean_location = location.strip() if isinstance(location, str) and location.strip() else None
+        clean_cat = (category or "service").strip().lower() or "service"
+        clean_cur = (currency or "CZK").strip().upper()[:8] or "CZK"
+        clean_tgt = (target_currency or "CZK").strip().upper()[:8] or "CZK"
+        clean_rate = float(exchange_rate) if exchange_rate and float(exchange_rate) > 0 else 1.0
+        clean_amount = round(float(amount), 2)
+        converted = round(clean_amount * clean_rate, 2)
+        clean_note = note.strip() if isinstance(note, str) and note.strip() else None
+        clean_odo = float(odometer_km) if odometer_km is not None else None
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO expenses (
+                    id, vin, date_ms, category, title, location, amount, currency,
+                    exchange_rate, target_currency, converted_amount, odometer_km, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    date_ms = excluded.date_ms,
+                    category = excluded.category,
+                    title = excluded.title,
+                    location = excluded.location,
+                    amount = excluded.amount,
+                    currency = excluded.currency,
+                    exchange_rate = excluded.exchange_rate,
+                    target_currency = excluded.target_currency,
+                    converted_amount = excluded.converted_amount,
+                    odometer_km = excluded.odometer_km,
+                    note = excluded.note
+                """,
+                (
+                    eid, vin, int(date_ms), clean_cat, clean_title, clean_location, clean_amount,
+                    clean_cur, clean_rate, clean_tgt, converted, clean_odo, clean_note,
+                ),
+            )
+            row = conn.execute("SELECT * FROM expenses WHERE id = ?", (eid,)).fetchone()
+        out = dict(row) if row else {
+            "id": eid, "vin": vin, "date_ms": int(date_ms), "category": clean_cat,
+            "title": clean_title, "location": clean_location, "amount": clean_amount, "currency": clean_cur,
+            "exchange_rate": clean_rate, "target_currency": clean_tgt,
+            "converted_amount": converted, "odometer_km": clean_odo, "note": clean_note,
+        }
+        out["month"] = _month_from_ms(out.get("date_ms"))
+        out["short_id"] = f"E-{str(out.get('id') or '')[:8]}"
+        return out
+
+    def delete_expense(self, vin: str, expense_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM expenses WHERE vin = ? AND id = ?", (vin, expense_id))
+            return cur.rowcount > 0
+
+    def get_costs_summary(self, vin: str) -> Dict[str, Any]:
+        places = self.list_places()
+        with self._connect() as conn:
+            trip_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
+                ).fetchall()
+            ]
+            charge_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
+                ).fetchall()
+            ]
+            odo_span_row = conn.execute(
+                """
+                SELECT MIN(odometer_km) AS min_odo, MAX(odometer_km) AS max_odo
+                FROM (
+                    SELECT odometer_km FROM samples WHERE vin = ? AND odometer_km IS NOT NULL AND odometer_km > 0
+                      AND (soh IS NULL OR soh <= 105) AND (battery_temp_avg IS NULL OR battery_temp_avg < 75) AND (hv_voltage IS NULL OR hv_voltage < 480)
+                    UNION ALL
+                    SELECT start_odometer_km AS odometer_km FROM trips WHERE vin = ? AND start_odometer_km IS NOT NULL AND start_odometer_km > 0
+                    UNION ALL
+                    SELECT end_odometer_km AS odometer_km FROM trips WHERE vin = ? AND end_odometer_km IS NOT NULL AND end_odometer_km > 0
+                    UNION ALL
+                    SELECT odometer_km FROM charges WHERE vin = ? AND odometer_km IS NOT NULL AND odometer_km > 0
+                    UNION ALL
+                    SELECT odometer_km FROM expenses WHERE vin = ? AND odometer_km IS NOT NULL AND odometer_km > 0
+                )
+                """,
+                (vin, vin, vin, vin, vin),
+            ).fetchone()
+            stats_lookup = self._make_charge_stats_lookup(conn, vin)
+            trip_intervals = [(r["start_time_ms"], r["end_time_ms"]) for r in trip_rows]
+            valid_charges = [r for r in charge_rows if not self._is_phantom_offline_charge(conn, vin, r)]
+            all_charges = _merge_charges(
+                [self._enrich_charge(r, places, conn=conn) for r in valid_charges],
+                max_gap_min=30,
+                same_odo_max_gap_min=720,
+                sample_stats_lookup=stats_lookup,
+                trip_intervals=trip_intervals,
+            )
+            all_trips = _merge_trips(
+                [self._enrich_trip(r, places, conn=conn) for r in trip_rows],
+                max_pause_min=30,
+                energy_lookup=self._make_energy_lookup(conn, vin),
+            )
+        expenses = self.list_expenses(vin)
+
+        charging_cost = round(sum(float(c.get("converted_total_cost") or 0.0) for c in all_charges), 2)
+        charged_kwh = round(sum(float(c.get("charged_kwh") or 0.0) for c in all_charges), 2)
+        priced_kwh = sum(
+            float(c.get("charged_kwh") or 0.0)
+            for c in all_charges
+            if c.get("converted_total_cost") is not None
+        )
+        service_cost = round(sum(float(e.get("converted_amount") or 0.0) for e in expenses), 2)
+        total_cost = round(charging_cost + service_cost, 2)
+
+        tracked_dist = round(sum(float(t.get("distance_km") or 0.0) for t in all_trips), 1)
+        min_odo = odo_span_row["min_odo"] if odo_span_row else None
+        max_odo = odo_span_row["max_odo"] if odo_span_row else None
+        odo_span_km = round(max(0.0, float(max_odo) - float(min_odo)), 1) if (min_odo is not None and max_odo is not None) else 0.0
+        effective_dist = max(odo_span_km, tracked_dist)
+
+        monthly_map: Dict[str, Dict[str, Any]] = {}
+        def _bucket(m: str) -> Dict[str, Any]:
+            return monthly_map.setdefault(
+                m,
+                {
+                    "month": m,
+                    "charging_cost": 0.0,
+                    "service_cost": 0.0,
+                    "total_cost": 0.0,
+                    "distance_km": 0.0,
+                    "charged_kwh": 0.0,
+                },
+            )
+
+        for c in all_charges:
+            m = c.get("month")
+            if not m:
+                continue
+            b = _bucket(m)
+            b["charging_cost"] += float(c.get("converted_total_cost") or 0.0)
+            b["charged_kwh"] += float(c.get("charged_kwh") or 0.0)
+        for e in expenses:
+            m = e.get("month")
+            if not m:
+                continue
+            b = _bucket(m)
+            b["service_cost"] += float(e.get("converted_amount") or 0.0)
+        for t in all_trips:
+            m = t.get("month")
+            if not m:
+                continue
+            b = _bucket(m)
+            b["distance_km"] += float(t.get("distance_km") or 0.0)
+
+        monthly_costs: List[Dict[str, Any]] = []
+        for m in sorted(monthly_map.keys(), reverse=True):
+            b = monthly_map[m]
+            c_cost = round(b["charging_cost"], 2)
+            s_cost = round(b["service_cost"], 2)
+            t_cost = round(c_cost + s_cost, 2)
+            dist = round(b["distance_km"], 1)
+            monthly_costs.append({
+                "month": m,
+                "charging_cost": c_cost,
+                "service_cost": s_cost,
+                "total_cost": t_cost,
+                "distance_km": dist,
+                "charged_kwh": round(b["charged_kwh"], 2),
+                "cost_per_km": round(t_cost / dist, 2) if dist > 0 else None,
+            })
+
+        months_active = max(1, len(monthly_costs)) if (all_charges or expenses or all_trips) else 0
+
+        cat_agg: Dict[str, Dict[str, Any]] = {}
+        if charging_cost > 0 or all_charges:
+            cat_agg["charging"] = {"category": "charging", "amount": charging_cost, "count": len(all_charges)}
+        for e in expenses:
+            cat = e.get("category") or "other"
+            entry = cat_agg.setdefault(cat, {"category": cat, "amount": 0.0, "count": 0})
+            entry["amount"] += float(e.get("converted_amount") or 0.0)
+            entry["count"] += 1
+        by_category = []
+        for entry in sorted(cat_agg.values(), key=lambda x: x["amount"], reverse=True):
+            amt = round(entry["amount"], 2)
+            share = round((amt / total_cost) * 100.0, 1) if total_cost > 0 else 0.0
+            by_category.append({
+                "category": entry["category"],
+                "amount": amt,
+                "share_pct": share,
+                "count": int(entry["count"]),
+            })
+
+        def _div(num: float, den: float, digits: int = 2) -> Optional[float]:
+            return round(num / den, digits) if den > 0 else None
+
+        return {
+            "currency": "CZK",
+            "totals": {
+                "charging_cost": charging_cost,
+                "service_cost": service_cost,
+                "total_cost": total_cost,
+                "charged_kwh": charged_kwh,
+                "charge_count": len(all_charges),
+                "expense_count": len(expenses),
+                "tracked_distance_km": tracked_dist,
+                "odometer_span_km": odo_span_km,
+                "effective_distance_km": effective_dist,
+                "months_active": months_active,
+            },
+            "averages": {
+                "cost_per_km_charging": _div(charging_cost, effective_dist, 2),
+                "cost_per_km_service": _div(service_cost, effective_dist, 2),
+                "cost_per_km_total": _div(total_cost, effective_dist, 2),
+                "cost_per_100km_charging": _div(charging_cost * 100.0, effective_dist, 1),
+                "cost_per_100km_total": _div(total_cost * 100.0, effective_dist, 1),
+                "avg_price_per_kwh": _div(charging_cost, priced_kwh, 2),
+                "avg_cost_per_month_charging": _div(charging_cost, float(months_active), 2) if months_active > 0 else None,
+                "avg_cost_per_month_total": _div(total_cost, float(months_active), 2) if months_active > 0 else None,
+                "avg_cost_per_charge": _div(charging_cost, float(len(all_charges)), 2),
+            },
+            "by_category": by_category,
+            "monthly_costs": monthly_costs,
+            "expenses": expenses,
+        }
+
     def export_csv(self, vin: str, kind: str) -> str:
         buf = io.StringIO()
         buf.write("\ufeff")  # UTF-8 BOM for Excel
@@ -1001,7 +1602,7 @@ class TelemetryDB:
         if kind == "trips":
             data = self.list_trips(vin, limit=5000, offset=0)["items"]
             writer.writerow([
-                "Start date", "End date", "Duration (min)", "From", "To",
+                "ID", "Start date", "End date", "Duration (min)", "From", "To",
                 "Start lat", "Start lon", "End lat", "End lon",
                 "Distance (km)", "SoC start (%)", "SoC end (%)",
                 "Energy (kWh)", "Avg consumption (kWh/100km)", "Avg speed (km/h)",
@@ -1011,6 +1612,7 @@ class TelemetryDB:
                 s_dt = datetime.fromtimestamp(t["start_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("start_time_ms") else ""
                 e_dt = datetime.fromtimestamp(t["end_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("end_time_ms") else ""
                 writer.writerow([
+                    t.get("short_id") or t.get("id") or "",
                     s_dt, e_dt, t.get("duration_min") or "",
                     t.get("resolved_start_place") or "", t.get("resolved_end_place") or "",
                     t.get("start_lat") or "", t.get("start_lon") or "",
@@ -1023,19 +1625,20 @@ class TelemetryDB:
         elif kind == "charges":
             data = self.list_charges(vin, limit=5000, offset=0)["items"]
             writer.writerow([
-                "Start date", "End date", "Duration (min)", "Place", "Lat", "Lon",
+                "ID", "Start date", "End date", "Duration (min)", "Place", "Lat", "Lon",
                 "SoC start (%)", "SoC end (%)", "Charged (kWh)",
-                "Max power (kW)", "Avg power (kW)", "Max temp (°C)", "Odometer (km)", "Note",
+                "Max power (kW)", "Avg power (kW)", "Max temp (°C)", "Outside temp (°C)", "Odometer (km)", "Note",
             ])
             for c in data:
                 s_dt = datetime.fromtimestamp(c["start_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if c.get("start_time_ms") else ""
                 e_dt = datetime.fromtimestamp(c["end_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if c.get("end_time_ms") else ""
                 writer.writerow([
+                    c.get("short_id") or c.get("id") or "",
                     s_dt, e_dt, c.get("duration_min") or "",
                     c.get("resolved_place") or "", c.get("lat") or "", c.get("lon") or "",
                     c.get("start_soc") or 0, c.get("end_soc") or 0, c.get("charged_kwh") or 0,
                     c.get("max_power_kw") or 0, c.get("avg_power_kw") or 0,
-                    c.get("max_battery_temp") or 0, c.get("odometer_km") or "",
+                    c.get("max_battery_temp") or 0, "" if c.get("avg_outside_temp") is None else c.get("avg_outside_temp"), c.get("odometer_km") or "",
                     c.get("note") or "",
                 ])
         else:
@@ -1050,7 +1653,15 @@ class TelemetryDB:
 
         with self._connect() as conn:
             latest_sample = conn.execute(
-                "SELECT * FROM samples WHERE vin = ? ORDER BY timestamp_ms DESC LIMIT 1", (vin,)
+                """
+                SELECT * FROM samples
+                WHERE vin = ?
+                  AND (soh IS NULL OR soh <= 105)
+                  AND (battery_temp_avg IS NULL OR battery_temp_avg < 75)
+                  AND (hv_voltage IS NULL OR hv_voltage < 480)
+                ORDER BY timestamp_ms DESC LIMIT 1
+                """,
+                (vin,),
             ).fetchone()
             latest_snapshot = conn.execute(
                 "SELECT * FROM snapshots WHERE vin = ? ORDER BY timestamp_ms DESC LIMIT 1", (vin,)
@@ -1082,7 +1693,7 @@ class TelemetryDB:
             trip_energy_lookup = self._make_energy_lookup(conn, vin)
             all_trips_merged = _merge_trips(
                 [
-                    self._enrich_trip(dict(r), places)
+                    self._enrich_trip(dict(r), places, conn=conn)
                     for r in conn.execute(
                         "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
                     ).fetchall()
@@ -1092,21 +1703,28 @@ class TelemetryDB:
             )
             recent_trips = all_trips_merged[:20]
             charge_stats_lookup = self._make_charge_stats_lookup(conn, vin)
+            trip_intervals = self._get_trip_intervals(conn, vin)
+            valid_charge_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
+                ).fetchall()
+            ]
+            valid_charge_rows = [
+                r for r in valid_charge_rows if not self._is_phantom_offline_charge(conn, vin, r)
+            ]
             all_charges_merged = _merge_charges(
-                [
-                    self._enrich_charge(dict(r), places)
-                    for r in conn.execute(
-                        "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
-                    ).fetchall()
-                ],
+                [self._enrich_charge(r, places, conn=conn) for r in valid_charge_rows],
                 max_gap_min=30,
+                same_odo_max_gap_min=720,
                 sample_stats_lookup=charge_stats_lookup,
+                trip_intervals=trip_intervals,
             )
             recent_charges = all_charges_merged[:20]
             soh_history = [
                 {"timestamp_ms": r["timestamp_ms"], "odometer_km": r["odometer_km"], "soh": r["soh"]}
                 for r in conn.execute(
-                    "SELECT timestamp_ms, odometer_km, soh FROM snapshots WHERE vin = ? AND soh IS NOT NULL ORDER BY timestamp_ms ASC LIMIT 2000",
+                    "SELECT timestamp_ms, odometer_km, soh FROM snapshots WHERE vin = ? AND soh IS NOT NULL AND soh <= 105 ORDER BY timestamp_ms ASC LIMIT 2000",
                     (vin,),
                 ).fetchall()
             ]

@@ -89,6 +89,11 @@ object BmsChargeHistoryReconciler {
             current.totalChargeCount != null &&
             current.totalChargeCount > baseline.totalChargeCount
 
+        // Reject bogus 0% -> >5% jumps caused by a sleep-sentinel zero baseline
+        if (bSoc == 0.0 && (bEnergy ?: 0.0) == 0.0 && deltaSoc > 5.0 && !countIncreased && deltaTotal < MIN_DELTA_KWH) {
+            return null
+        }
+
         val energyJumped = deltaEnergy >= MIN_DELTA_KWH ||
             deltaTotal >= MIN_DELTA_KWH ||
             (deltaSoc >= MIN_DELTA_SOC && bEnergy == null && cEnergy == null) ||
