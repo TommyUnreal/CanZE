@@ -100,13 +100,21 @@ object BmsChargeHistoryReconciler {
             (deltaSoc >= MIN_DELTA_SOC && deltaEnergy >= 0.5)
 
         val bmsSlot = current.latestBmsSlot?.takeIf { it.isValid }
+        val bmsOdoInRange = bmsSlot?.odometerKm != null &&
+            (bOdo == null || bmsSlot.odometerKm >= bOdo - MAX_PARKED_ODO_DELTA_KM) &&
+            (cOdo == null || bmsSlot.odometerKm <= cOdo + MAX_PARKED_ODO_DELTA_KM)
         val newBmsSlot = bmsSlot != null &&
+            bmsOdoInRange &&
             bmsSlot.signature() != baseline.lastBmsHistSignature &&
-            countIncreased
+            (countIncreased || (bOdo != null && bmsSlot.odometerKm != null && bmsSlot.odometerKm > bOdo + MAX_PARKED_ODO_DELTA_KM))
 
-        // If the car moved significantly, only accept a charge if BMS explicitly logged a new charge counter
-        if (!parked && !newBmsSlot && deltaTotal < MIN_DELTA_KWH) return null
+        // If the car moved significantly, require explicit confirmation from a NEW BMS charge history slot in range.
+        // Do not accept Total_kWh delta alone when !parked (prevents phantom offline charges after driving).
+        if (!parked && !newBmsSlot) return null
+        if (parked && !newBmsSlot && cSoc != null && bSoc != null && cSoc < bSoc - 1.0) return null
         if (!energyJumped && !newBmsSlot) return null
+
+        val validSlotForThisCharge = bmsSlot?.takeIf { newBmsSlot || (parked && bmsOdoInRange) }
 
         val chargedKwh = when {
             deltaEnergy >= 0.5 -> deltaEnergy
@@ -114,10 +122,10 @@ object BmsChargeHistoryReconciler {
             else -> 0.0
         }
 
-        val endSoc = bmsSlot?.endSoc ?: cSoc ?: bSoc ?: 0.0
+        val endSoc = validSlotForThisCharge?.endSoc ?: cSoc ?: bSoc ?: 0.0
         val startSoc = bSoc ?: endSoc
-        val durationMs = if (bmsSlot?.durationMin != null && bmsSlot.durationMin > 0) {
-            bmsSlot.durationMin * 60_000L
+        val durationMs = if (validSlotForThisCharge?.durationMin != null && validSlotForThisCharge.durationMin > 0) {
+            validSlotForThisCharge.durationMin * 60_000L
         } else {
             (current.timestampMs - baseline.timestampMs).coerceAtLeast(60_000L)
         }
@@ -128,8 +136,12 @@ object BmsChargeHistoryReconciler {
         } else {
             0.0
         }
-        val maxTemp = listOfNotNull(bmsSlot?.tempC, current.batteryTempAvg).maxOrNull() ?: 0.0
-        val odo = cOdo ?: bmsSlot?.odometerKm ?: bOdo
+        val maxTemp = listOfNotNull(validSlotForThisCharge?.tempC, current.batteryTempAvg).maxOrNull() ?: 0.0
+        val odo = if (validSlotForThisCharge?.odometerKm != null && !parked) {
+            validSlotForThisCharge.odometerKm
+        } else {
+            cOdo ?: validSlotForThisCharge?.odometerKm ?: bOdo
+        }
 
         return ChargeSessionEntity(
             id = "offline-${baseline.timestampMs}-${current.timestampMs}",

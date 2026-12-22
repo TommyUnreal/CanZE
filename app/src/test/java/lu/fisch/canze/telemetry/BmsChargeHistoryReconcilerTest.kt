@@ -121,6 +121,39 @@ class BmsChargeHistoryReconcilerTest {
         assertEquals(8.5, charge!!.chargedKwh, 0.01)
         assertEquals(90.0, charge.endSoc, 0.01)
         assertEquals(22.0, charge.maxBatteryTemp, 0.01)
+        assertEquals(44110.0, charge.odometerKm!!, 0.01)
+    }
+
+    @Test
+    fun rejectsPhantomChargeAfterDrivingWithStaleBmsSlotAndTotalKwhJump() {
+        // Reproduces C-27419065: car drove 44252 -> 44279 km, Total_kWh jumped +6.0,
+        // slot 0 was still the old 44249 km full charge (100%, 26 min) and count did not increase.
+        val baseline = ChargeBaseline(
+            timestampMs = 1797923243108L,
+            soc = 91.24,
+            availEnergyKwh = 13.89,
+            odometerKm = 44252.0,
+            totalChargedKwh = 1200.0,
+            totalChargeCount = 120,
+            lastBmsHistSignature = "44249:100:26"
+        )
+        val current = ReconcileInput(
+            timestampMs = 1797927419065L,
+            soc = 62.74,
+            availEnergyKwh = 9.495,
+            odometerKm = 44279.0,
+            speedKmh = 0.0,
+            batteryTempAvg = 7.0,
+            totalChargedKwh = 1206.0,
+            totalChargeCount = 120,
+            latestBmsSlot = BmsChargeSlot(
+                odometerKm = 44249.0,
+                endSoc = 100.0,
+                tempC = 10.0,
+                durationMin = 26
+            )
+        )
+        assertNull(BmsChargeHistoryReconciler.reconcile(baseline, current))
     }
 
     @Test

@@ -9,7 +9,20 @@ data class IngestPayload(
     val samples: List<SampleDto> = emptyList(),
     val trips: List<TripDto> = emptyList(),
     val charges: List<ChargeDto> = emptyList(),
-    val snapshots: List<HealthSnapshotDto> = emptyList()
+    val snapshots: List<HealthSnapshotDto> = emptyList(),
+    val bmsChargeHistory: List<BmsChargeHistoryDto> = emptyList()
+)
+
+@Serializable
+data class BmsChargeHistoryDto(
+    val slotIndex: Int,
+    val odometerKm: Double,
+    val endSoc: Double,
+    val durationMin: Int? = null,
+    val tempC: Double? = null,
+    val chargeType: Int? = null,
+    val endStatus: Int? = null,
+    val observedAtMs: Long
 )
 
 @Serializable

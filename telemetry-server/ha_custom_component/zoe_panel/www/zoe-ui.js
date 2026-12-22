@@ -583,6 +583,13 @@ const STYLES = `
   tbody tr:last-child td { border-bottom: none; }
   tbody tr:hover { background: var(--z-surface-hover); }
   tr.clickable { cursor: pointer; }
+  tr.trip-inferred { background: rgba(217, 119, 6, 0.08); }
+  tr.trip-inferred td:first-child { border-left: 3px dashed var(--z-warn); }
+  .badge-inferred {
+    background: var(--z-warn-soft);
+    color: var(--z-warn);
+    border-color: rgba(217, 119, 6, 0.3);
+  }
   a.map-link {
     color: var(--z-accent);
     text-decoration: none;
@@ -785,6 +792,12 @@ const I18N = {
     copy_id_hint: "Click to copy full ID",
     copied_id: "ID copied",
     merged_segments_fmt: "merged segments",
+    inferred_badge: "Estimated",
+    inferred_tooltip: "Inferred missing trip from odometer, battery state, and location (not uploaded from car)",
+    inferred_window_fmt: "Estimated between",
+    inferred_of_which: "estimated",
+    inferred_modal_hint: "This trip was inferred from odometer, battery state, and location. Saving overrides its places/note; deleting hides it.",
+    discontinuity_badge: "Location jump",
     confirm_delete_trip: "Delete this trip permanently?",
     confirm_delete_charge: "Delete this charging session permanently?",
     confirm_delete_expense: "Delete this expense permanently?",
@@ -980,6 +993,8 @@ const I18N = {
     modal_edit_charge: "Edit charge",
     modal_charge_place: "Charging place",
     modal_charge_ph: "e.g. Home Wallbox",
+    charge_place_select_ph: "— Select existing place —",
+    charge_place_new_opt: "+ Enter new place...",
     modal_charge_note_ph: "e.g. price/kWh, tariff…",
     save_charge_gps: "Save GPS as saved place",
     cancel: "Cancel",
@@ -1007,6 +1022,12 @@ const I18N = {
     copy_id_hint: "Kliknutím zkopírujete celé ID",
     copied_id: "ID zkopírováno",
     merged_segments_fmt: "sloučené segmenty",
+    inferred_badge: "Dopočítáno",
+    inferred_tooltip: "Dopočítaná chybějící jízda z odometru, stavu baterie a lokace (nebyla nahrána z auta)",
+    inferred_window_fmt: "Odhad v okně",
+    inferred_of_which: "dopočítáno",
+    inferred_modal_hint: "Tato jízda byla dopočítána z odometru, stavu baterie a lokace. Uložením upravíte místa/poznámku, smazáním ji skryjete.",
+    discontinuity_badge: "Skok lokace",
     confirm_delete_trip: "Opravdu trvale smazat tuto jízdu?",
     confirm_delete_charge: "Opravdu trvale smazat toto nabíjení?",
     confirm_delete_expense: "Opravdu trvale smazat tento náklad?",
@@ -1204,6 +1225,8 @@ const I18N = {
     modal_edit_charge: "Upravit nabíjení",
     modal_charge_place: "Místo nabíjení",
     modal_charge_ph: "např. Doma Wallbox",
+    charge_place_select_ph: "— Vybrat existující místo —",
+    charge_place_new_opt: "+ Zadat nové místo...",
     modal_charge_note_ph: "např. cena Kč/kWh, tarif…",
     save_charge_gps: "Uložit GPS jako známé místo",
     cancel: "Zrušit",
@@ -1223,6 +1246,34 @@ function esc(v) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+async function copyTextToClipboard(text) {
+  if (!text) return false;
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof window !== "undefined" && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {}
+  }
+  if (typeof document === "undefined") return false;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+  document.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = Boolean(document.execCommand("copy"));
+  } catch (_) {
+    ok = false;
+  } finally {
+    document.body.removeChild(ta);
+  }
+  return ok;
 }
 
 function fmtTs(ms, lang = "en") {
@@ -1876,13 +1927,19 @@ class ZoeTelemetryApp extends HTMLElement {
           ${trips.length ? `
             <div class="table-wrap"><table>
               <thead><tr><th>${this.t("date")}</th><th>${this.t("route")}</th><th>km</th><th>kWh/100</th></tr></thead>
-              <tbody>${trips.map((t) => `
-                <tr>
-                  <td>${fmtTs(t.start_time_ms, lang)}</td>
-                  <td>${esc(t.resolved_start_place || "?")} → ${esc(t.resolved_end_place || "?")}</td>
+              <tbody>${trips.map((t) => {
+                const winTip = `${this.t("inferred_window_fmt")}: ${fmtTs(t.start_time_ms, lang)} – ${fmtTs(t.end_time_ms, lang)}`;
+                const dateCell = (t.is_inferred || t.time_estimated)
+                  ? `<span style="color:var(--z-text-muted);" title="${esc(winTip)}">—</span>`
+                  : fmtTs(t.start_time_ms, lang);
+                return `
+                <tr class="${t.is_inferred ? "trip-inferred" : ""}">
+                  <td>${dateCell}</td>
+                  <td>${esc(t.resolved_start_place || "?")} → ${esc(t.resolved_end_place || "?")}${t.is_inferred ? ` <span class="badge badge-inferred" title="${esc(this.t("inferred_tooltip"))}">${esc(this.t("inferred_badge"))}</span>` : ""}</td>
                   <td><strong>${fmtNum(t.distance_km, 1)}</strong></td>
-                  <td class="blue"><strong>${fmtNum(t.avg_consumption_kwh100, 1)}</strong></td>
-                </tr>`).join("")}
+                  <td class="blue"><strong>${t.avg_consumption_kwh100 !== null && t.avg_consumption_kwh100 !== undefined ? fmtNum(t.avg_consumption_kwh100, 1) : "—"}</strong></td>
+                </tr>`;
+              }).join("")}
               </tbody>
             </table></div>` : `<div class="empty">${ICONS.info}<span>${this.t("no_trips")}</span></div>`}
         </div>
@@ -1950,7 +2007,7 @@ class ZoeTelemetryApp extends HTMLElement {
         </div>
 
         <div class="summary-bar">
-          <div><span>${this.t("trips_count")} </span><strong>${ft.count || 0}</strong></div>
+          <div><span>${this.t("trips_count")} </span><strong>${ft.count || 0}</strong>${ft.inferred_count > 0 ? ` <span class="badge badge-inferred" title="${esc(this.t("inferred_tooltip"))}">${ft.inferred_count} ${esc(this.t("inferred_of_which"))}</span>` : ""}</div>
           <div><span>${this.t("total_km")} </span><strong>${fmtNum(ft.distance_km, 1)}</strong></div>
           <div><span>${this.t("energy")} </span><strong>${fmtNum(ft.energy_used_kwh, 2)} kWh</strong></div>
           <div><span>${this.t("avg_cons")} </span><strong class="blue">${fmtNum(ft.avg_consumption_kwh100, 1)} kWh/100km</strong></div>
@@ -1981,28 +2038,41 @@ class ZoeTelemetryApp extends HTMLElement {
             <tbody>
               ${items.map((t) => {
                 const shortId = t.short_id || `T-${String(t.id || "").slice(0, 8)}`;
-                const idTip = t.merged_ids && t.merged_ids.length > 1
-                  ? `${t.id}\n(${this.t("merged_segments_fmt")}: ${t.merged_ids.join(", ")})\n${this.t("copy_id_hint")}`
-                  : `${t.id}\n${this.t("copy_id_hint")}`;
+                const idTip = t.is_inferred
+                  ? `${t.id}\n${this.t("inferred_tooltip")}${t.inferred_basis ? ` (${t.inferred_basis})` : ""}\n${this.t("copy_id_hint")}`
+                  : (t.merged_ids && t.merged_ids.length > 1
+                    ? `${t.id}\n(${this.t("merged_segments_fmt")}: ${t.merged_ids.join(", ")})\n${this.t("copy_id_hint")}`
+                    : `${t.id}\n${this.t("copy_id_hint")}`);
+                const winTip = `${this.t("inferred_window_fmt")}: ${fmtTs(t.start_time_ms, lang)} – ${fmtTs(t.end_time_ms, lang)}`;
+                const isInfTime = Boolean(t.is_inferred || t.time_estimated);
+                const startCell = isInfTime
+                  ? `<span style="color:var(--z-text-muted);" title="${esc(winTip)}">—</span>`
+                  : fmtTs(t.start_time_ms, lang);
+                const endCell = isInfTime
+                  ? `<span style="color:var(--z-text-muted);" title="${esc(winTip)}">—</span>`
+                  : fmtTs(t.end_time_ms, lang);
                 return `
-                <tr>
-                  <td><button class="badge mono" data-copy-id="${esc(t.id)}" title="${esc(idTip)}" style="cursor:pointer;">${esc(shortId)}</button></td>
-                  <td>${fmtTs(t.start_time_ms, lang)}</td>
-                  <td>${fmtTs(t.end_time_ms, lang)}</td>
-                  <td>${t.duration_min !== null && t.duration_min !== undefined ? `${t.duration_min} min` : "--"}</td>
+                <tr class="${t.is_inferred ? "trip-inferred" : ""}">
+                  <td>
+                    <button class="badge mono" data-copy-id="${esc(t.id)}" title="${esc(idTip)}" style="cursor:pointer;">${esc(shortId)}</button>
+                    ${t.is_inferred ? `<div style="margin-top:3px;"><span class="badge badge-inferred" title="${esc(this.t("inferred_tooltip"))}">${esc(this.t("inferred_badge"))}</span></div>` : ""}
+                  </td>
+                  <td>${startCell}</td>
+                  <td>${endCell}</td>
+                  <td>${t.duration_min !== null && t.duration_min !== undefined ? `${t.duration_min} min` : "—"}</td>
                   <td>${t.pause_min ? `<span class="badge">${t.pause_min} min</span>` : "—"}</td>
                   <td>
-                    <div>${placeCell(t.resolved_start_place, t.start_lat, t.start_lon, mapLbl)}</div>
+                    <div>${placeCell(t.resolved_start_place, t.start_lat, t.start_lon, mapLbl)}${t.route_discontinuity ? ` <span class="badge badge-inferred">${esc(this.t("discontinuity_badge"))}</span>` : ""}</div>
                     <div style="color:var(--z-text-muted);">→ ${placeCell(t.resolved_end_place, t.end_lat, t.end_lon, mapLbl)}</div>
                   </td>
-                  <td><strong>${fmtNum(t.distance_km, 1)}</strong> <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
-                  <td>${fmtNum(t.start_soc, 0)}→${fmtNum(t.end_soc, 0)} %</td>
-                  <td>${fmtNum(t.energy_used_kwh, 2)} <span style="font-size:11px;color:var(--z-text-muted);">kWh</span></td>
-                  <td class="blue"><strong>${fmtNum(t.avg_consumption_kwh100, 1)}</strong> <span style="display:inline-flex;flex-direction:column;vertical-align:middle;font-size:9px;line-height:1;color:var(--z-text-muted);text-align:center;margin-left:2px;"><span style="border-bottom:1px solid currentColor;padding-bottom:1px;">kWh</span><span>100</span></span></td>
-                  <td>${fmtNum(t.avg_speed_kmh, 0)} <span style="font-size:11px;color:var(--z-text-muted);">km/h</span></td>
-                  <td>${fmtNum(t.avg_battery_temp, 0)} °C</td>
+                  <td><strong>${t.distance_km !== null && t.distance_km !== undefined ? fmtNum(t.distance_km, 1) : "—"}</strong> <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
+                  <td>${t.start_soc !== null && t.start_soc !== undefined ? fmtNum(t.start_soc, 0) : "—"}→${t.end_soc !== null && t.end_soc !== undefined ? fmtNum(t.end_soc, 0) : "—"} %</td>
+                  <td>${t.energy_used_kwh !== null && t.energy_used_kwh !== undefined ? `${fmtNum(t.energy_used_kwh, 2)} <span style="font-size:11px;color:var(--z-text-muted);">kWh</span>` : "—"}</td>
+                  <td class="blue">${t.avg_consumption_kwh100 !== null && t.avg_consumption_kwh100 !== undefined ? `<strong>${fmtNum(t.avg_consumption_kwh100, 1)}</strong> <span style="display:inline-flex;flex-direction:column;vertical-align:middle;font-size:9px;line-height:1;color:var(--z-text-muted);text-align:center;margin-left:2px;"><span style="border-bottom:1px solid currentColor;padding-bottom:1px;">kWh</span><span>100</span></span>` : "—"}</td>
+                  <td>${t.avg_speed_kmh !== null && t.avg_speed_kmh !== undefined ? `${fmtNum(t.avg_speed_kmh, 0)} <span style="font-size:11px;color:var(--z-text-muted);">km/h</span>` : "—"}</td>
+                  <td>${t.avg_battery_temp !== null && t.avg_battery_temp !== undefined ? `${fmtNum(t.avg_battery_temp, 0)} °C` : "—"}</td>
                   <td>${t.avg_outside_temp !== null && t.avg_outside_temp !== undefined ? `${fmtNum(t.avg_outside_temp, 0)} °C` : "—"}</td>
-                  <td>${fmtInt(t.end_odometer_km, "--", lang)} <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
+                  <td>${fmtInt(t.end_odometer_km, "—", lang)} <span style="font-size:11px;color:var(--z-text-muted);">km</span></td>
                   <td>${t.note ? `<div class="note" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:help;" title="${esc(t.note)}">${esc(t.note)}</div>` : "—"}</td>
                   <td><button class="btn btn-icon" data-edit-trip="${esc(t.id)}" title="${this.t("edit_trip")}" aria-label="${this.t("edit_trip")}">${ICONS.edit}</button></td>
                 </tr>`;
@@ -2460,8 +2530,9 @@ class ZoeTelemetryApp extends HTMLElement {
       return `
         <div class="modal-bg" id="modal-bg">
           <div class="modal">
-            <h2 style="margin-bottom:4px;">${this.t("modal_edit_trip")} — ${fmtTs(t.start_time_ms, lang)}</h2>
+            <h2 style="margin-bottom:4px;">${this.t("modal_edit_trip")} — ${t.time_estimated ? "~ " : ""}${fmtTs(t.start_time_ms, lang)}</h2>
             <div class="mono" style="font-size:11px;color:var(--z-text-muted);margin-bottom:8px;word-break:break-all;">ID: ${esc(t.id)}${t.segment_count > 1 ? ` (${t.segment_count}× ${this.t("merged_segments_fmt")})` : ""}</div>
+            ${t.is_inferred ? `<div class="status-banner" style="background:var(--z-warn-soft);color:var(--z-warn);border:1px solid rgba(217,119,6,0.28);margin-bottom:10px;font-size:12px;">${ICONS.info}<span>${esc(this.t("inferred_modal_hint"))}</span></div>` : ""}
             <label>${this.t("modal_from")}</label>
             <input id="m-start-place" value="${esc(t.start_place || t.resolved_start_place || "")}" placeholder="${this.t("modal_from_ph")}" />
             <label>${this.t("modal_to")}</label>
@@ -2491,6 +2562,10 @@ class ZoeTelemetryApp extends HTMLElement {
       const exRateVal = c.effective_exchange_rate ?? c.exchange_rate ?? 1;
       const feeVal = c.effective_extra_fee ?? c.extra_fee ?? 0;
       const kwh = Number(c.charged_kwh || 0);
+      const chargePlaces = (this.chargesData && this.chargesData.charge_places) || [];
+      const currentPlace = (c.place || c.resolved_place || "").trim();
+      const matchedPlace = chargePlaces.find((p) => p.name.toLowerCase() === currentPlace.toLowerCase());
+      const selectVal = matchedPlace ? matchedPlace.name : (currentPlace ? "__new__" : "");
       return `
         <div class="modal-bg" id="modal-bg">
           <div class="modal">
@@ -2498,7 +2573,12 @@ class ZoeTelemetryApp extends HTMLElement {
             <div class="mono" style="font-size:11px;color:var(--z-text-muted);margin-bottom:6px;word-break:break-all;">ID: ${esc(c.id)}${c.segment_count > 1 ? ` (${c.segment_count}× ${this.t("merged_segments_fmt")})` : ""}</div>
             <div style="font-size:12px;color:var(--z-text-muted);margin-bottom:10px;">${fmtNum(kwh, 2)} kWh</div>
             <label>${this.t("modal_charge_place")}</label>
-            <input id="m-place" value="${esc(c.place || c.resolved_place || "")}" placeholder="${this.t("modal_charge_ph")}" />
+            ${chargePlaces.length ? `<select id="m-place-select" style="margin-bottom:6px;">
+              <option value="" ${selectVal === "" ? "selected" : ""}>${esc(this.t("charge_place_select_ph"))}</option>
+              ${chargePlaces.map((p) => `<option value="${esc(p.name)}" ${selectVal === p.name ? "selected" : ""}>${esc(p.name)}${p.count > 0 ? ` (${p.count}×)` : ""}</option>`).join("")}
+              <option value="__new__" ${selectVal === "__new__" ? "selected" : ""}>${esc(this.t("charge_place_new_opt"))}</option>
+            </select>` : ""}
+            <input id="m-place" value="${esc(currentPlace)}" placeholder="${this.t("modal_charge_ph")}" />
             <label>${this.t("provider")}</label>
             <input id="m-provider" value="${esc(c.provider || c.resolved_provider || "")}" placeholder="${this.t("provider_ph")}" />
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -2805,9 +2885,8 @@ class ZoeTelemetryApp extends HTMLElement {
     root.querySelectorAll("[data-copy-id]").forEach((el) => {
       el.addEventListener("click", async () => {
         const idVal = el.dataset.copyId || "";
-        try {
-          await navigator.clipboard?.writeText(idVal);
-        } catch (_) {}
+        const ok = await copyTextToClipboard(idVal);
+        if (!ok) return;
         const orig = el.textContent;
         el.textContent = this.t("copied_id");
         setTimeout(() => { el.textContent = orig; }, 1200);
@@ -2993,6 +3072,44 @@ class ZoeTelemetryApp extends HTMLElement {
         root.getElementById(id)?.addEventListener("change", updatePreview);
       });
       updatePreview();
+
+      const chargePlaces = (this.chargesData && this.chargesData.charge_places) || [];
+      const placeSelect = root.getElementById("m-place-select");
+      const placeInput = root.getElementById("m-place");
+      placeSelect?.addEventListener("change", () => {
+        const val = placeSelect.value;
+        if (!placeInput) return;
+        if (val === "__new__") {
+          placeInput.value = "";
+          placeInput.focus();
+          return;
+        }
+        placeInput.value = val;
+        if (val) {
+          const entry = chargePlaces.find((p) => p.name.toLowerCase() === val.toLowerCase());
+          if (entry) {
+            const provEl = root.getElementById("m-provider");
+            const priceEl = root.getElementById("m-price");
+            const curEl = root.getElementById("m-currency");
+            if (provEl && !provEl.value.trim() && entry.provider) provEl.value = entry.provider;
+            if (priceEl && priceEl.value === "" && entry.price_per_kwh !== null && entry.price_per_kwh !== undefined) {
+              priceEl.value = entry.price_per_kwh;
+              if (curEl && entry.currency) curEl.value = entry.currency;
+            }
+            updatePreview();
+          }
+        }
+      });
+      placeInput?.addEventListener("input", () => {
+        if (!placeSelect) return;
+        const val = placeInput.value.trim();
+        if (!val) {
+          placeSelect.value = "";
+          return;
+        }
+        const entry = chargePlaces.find((p) => p.name.toLowerCase() === val.toLowerCase());
+        placeSelect.value = entry ? entry.name : "__new__";
+      });
 
       root.getElementById("m-save")?.addEventListener("click", async () => {
         const place = root.getElementById("m-place").value.trim();

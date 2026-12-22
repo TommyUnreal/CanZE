@@ -492,3 +492,450 @@ def test_reverse_geocode_fallback_and_cache(monkeypatch):
 
     # Cleanup
     assert client.delete("/api/v1/trips/t-geocode-1").status_code == 200
+
+
+def _make_isolated_client(tmp_path):
+    import importlib
+    import app.main as main_mod
+    from app.db import TelemetryDB
+
+    db_file = str(tmp_path / "isolated.db")
+    old_db = main_mod.db
+    main_mod.db = TelemetryDB(db_file)
+    return main_mod, old_db
+
+
+def test_inferred_trip_gap_with_charge_at_origin_and_phantom_charge_filtered(tmp_path):
+    """Replicates live DB gap: Doma(44249,0%) -> charge(44249,100%) -> phantom offline charge -> Plzen(44279,62.5%)."""
+    main_mod, old_db = _make_isolated_client(tmp_path)
+    try:
+        t0 = 1797768912128
+        payload = {
+            "vin": "VF1AG000000000000",
+            "trips": [
+                {
+                    "id": "trip-doma-end",
+                    "startTimeMs": t0,
+                    "endTimeMs": t0 + 800_000,
+                    "startOdometerKm": 44240.0,
+                    "endOdometerKm": 44249.0,
+                    "distanceKm": 9.0,
+                    "startSoc": 5.5,
+                    "endSoc": 0.0,
+                    "energyUsedKwh": 0.785,
+                    "avgConsumptionKwh100": 8.7,
+                    "avgSpeedKmh": 37.8,
+                    "avgBatteryTemp": 18.8,
+                    "startLat": 49.5789,
+                    "startLon": 13.4219,
+                    "endLat": 49.5789,
+                    "endLon": 13.4219,
+                },
+                {
+                    "id": "trip-plzen-back",
+                    "startTimeMs": 1797927540980,
+                    "endTimeMs": 1797930911924,
+                    "startOdometerKm": 44279.0,
+                    "endOdometerKm": 44308.0,
+                    "distanceKm": 29.0,
+                    "startSoc": 62.54,
+                    "endSoc": 23.28,
+                    "energyUsedKwh": 6.495,
+                    "avgConsumptionKwh100": 22.4,
+                    "avgSpeedKmh": 57.4,
+                    "avgBatteryTemp": 9.3,
+                    "startLat": 49.7296,
+                    "startLon": 13.3215,
+                    "endLat": 49.5787,
+                    "endLon": 13.4217,
+                },
+            ],
+            "charges": [
+                # Real overnight charge at Doma (44249 km, 0% -> 100%)
+                {
+                    "id": "real-charge-doma",
+                    "startTimeMs": t0 + 900_000,
+                    "endTimeMs": 1797790933983,
+                    "startSoc": 0.0,
+                    "endSoc": 100.0,
+                    "chargedKwh": 15.0,
+                    "maxPowerKw": 4.0,
+                    "avgPowerKw": 3.5,
+                    "maxBatteryTemp": 19.0,
+                    "odometerKm": 44249.0,
+                    "lat": 49.5789,
+                    "lon": 13.4219,
+                },
+                # Phantom offline charge: baseline sample at 44252, end sample at 44279 with soc=62.74 & plug=0
+                {
+                    "id": "offline-1797923243108-1797927419065",
+                    "startTimeMs": 1797925859065,
+                    "endTimeMs": 1797927419065,
+                    "startSoc": 91.24,
+                    "endSoc": 100.0,
+                    "chargedKwh": 6.0,
+                    "maxPowerKw": 13.8,
+                    "avgPowerKw": 13.8,
+                    "maxBatteryTemp": 10.0,
+                    "odometerKm": 44279.0,
+                },
+            ],
+            "samples": [
+                {
+                    "id": "s-44249-full",
+                    "timestampMs": 1797807199000,
+                    "soc": 100.0,
+                    "availEnergyKwh": 15.415,
+                    "odometerKm": 44249.0,
+                    "plugConnected": 1,
+                    "batteryTempAvg": 10.0,
+                },
+                {
+                    "id": "s-44252-base",
+                    "timestampMs": 1797923210000,
+                    "soc": 91.24,
+                    "availEnergyKwh": 13.89,
+                    "odometerKm": 44252.0,
+                    "plugConnected": 0,
+                    "batteryTempAvg": 3.0,
+                },
+                {
+                    "id": "s-44279-arrive",
+                    "timestampMs": 1797927419065,
+                    "soc": 62.74,
+                    "availEnergyKwh": 9.495,
+                    "odometerKm": 44279.0,
+                    "plugConnected": 0,
+                    "batteryTempAvg": 7.0,
+                },
+            ],
+        }
+        assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload).status_code == 200
+        # Label saved places for Doma & Plzen
+        assert client.post("/api/v1/places", json={"name": "Doma", "lat": 49.5789, "lon": 13.4219, "radius_m": 250}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "Plzeň", "lat": 49.7296, "lon": 13.3215, "radius_m": 250}).status_code == 200
+
+        # Phantom offline charge must be excluded
+        charges = client.get("/api/v1/charges").json()["items"]
+        charge_ids = [c["id"] for c in charges]
+        assert "offline-1797923243108-1797927419065" not in charge_ids
+        assert "real-charge-doma" in charge_ids
+
+        # Missing trip Doma -> Plzen must be inferred
+        trips_resp = client.get("/api/v1/trips").json()
+        assert trips_resp["filtered_totals"]["inferred_count"] == 1
+        inferred = next(t for t in trips_resp["items"] if t["is_inferred"])
+        assert inferred["short_id"].startswith("T-~")
+        assert inferred["resolved_start_place"] == "Doma"
+        assert inferred["resolved_end_place"] == "Plzeň"
+        assert inferred["distance_km"] == pytest.approx(30.0)
+        assert inferred["start_soc"] == pytest.approx(100.0)
+        assert inferred["end_soc"] == pytest.approx(62.74)
+        assert inferred["energy_used_kwh"] == pytest.approx(5.92, abs=0.01)
+        assert inferred["avg_consumption_kwh100"] == pytest.approx(19.73, abs=0.1)
+        assert inferred["time_estimated"] is True
+        assert inferred["duration_min"] is None
+        assert inferred["avg_speed_kmh"] is None
+        assert inferred["avg_battery_temp"] is None
+        assert inferred["avg_outside_temp"] is None
+
+        # Search by Czech keyword matches inferred trip
+        assert client.get("/api/v1/trips", params={"q": "dopočítáno"}).json()["total"] == 1
+
+        # CSV export includes Source column and leaves inferred start/end dates empty
+        csv_text = client.get("/api/v1/export/trips.csv").text.lstrip("\ufeff")
+        assert csv_text.startswith("ID;Source;")
+        assert ";inferred;;;;" in csv_text
+
+        # Self-healing: when the real missing trip is later ingested, inferred trip disappears
+        fill_trip = {
+            "vin": "VF1AG000000000000",
+            "trips": [
+                {
+                    "id": "trip-gap-real",
+                    "startTimeMs": 1797920000000,
+                    "endTimeMs": 1797927419065,
+                    "startOdometerKm": 44249.0,
+                    "endOdometerKm": 44279.0,
+                    "distanceKm": 30.0,
+                    "startSoc": 100.0,
+                    "endSoc": 62.74,
+                    "energyUsedKwh": 5.92,
+                    "avgConsumptionKwh100": 19.73,
+                    "avgSpeedKmh": 55.0,
+                    "avgBatteryTemp": 6.0,
+                    "startLat": 49.5789,
+                    "startLon": 13.4219,
+                    "endLat": 49.7296,
+                    "endLon": 13.3215,
+                }
+            ],
+        }
+        assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=fill_trip).status_code == 200
+        trips_after = client.get("/api/v1/trips").json()
+        assert trips_after["filtered_totals"]["inferred_count"] == 0
+        assert all(not t["is_inferred"] for t in trips_after["items"])
+    finally:
+        main_mod.db = old_db
+
+
+def test_inferred_trip_multileg_trailing_override_and_dismiss(tmp_path):
+    """Tests multi-leg split by intermediate charge, trailing inferred trip, PATCH override, and DELETE dismiss."""
+    main_mod, old_db = _make_isolated_client(tmp_path)
+    try:
+        base_ms = 1798000000000
+        payload = {
+            "vin": "VF1AG000000000000",
+            "trips": [
+                {
+                    "id": "t-start",
+                    "startTimeMs": base_ms,
+                    "endTimeMs": base_ms + 600_000,
+                    "startOdometerKm": 1000.0,
+                    "endOdometerKm": 1010.0,
+                    "distanceKm": 10.0,
+                    "startSoc": 90.0,
+                    "endSoc": 80.0,
+                    "energyUsedKwh": 1.6,
+                    "avgConsumptionKwh100": 16.0,
+                    "avgSpeedKmh": 45.0,
+                    "avgBatteryTemp": 15.0,
+                    "startLat": 49.58,
+                    "startLon": 13.42,
+                    "endLat": 49.58,
+                    "endLon": 13.42,
+                },
+                {
+                    "id": "t-after-gap",
+                    "startTimeMs": base_ms + 20_000_000,
+                    "endTimeMs": base_ms + 21_000_000,
+                    "startOdometerKm": 1060.0,
+                    "endOdometerKm": 1070.0,
+                    "distanceKm": 10.0,
+                    "startSoc": 70.0,
+                    "endSoc": 60.0,
+                    "energyUsedKwh": 1.6,
+                    "avgConsumptionKwh100": 16.0,
+                    "avgSpeedKmh": 45.0,
+                    "avgBatteryTemp": 15.0,
+                    "startLat": 49.73,
+                    "startLon": 13.36,
+                    "endLat": 49.73,
+                    "endLon": 13.36,
+                },
+            ],
+            "charges": [
+                # Intermediate charge splits 1010 -> 1060 into 1010->1035 and 1035->1060
+                {
+                    "id": "c-mid",
+                    "startTimeMs": base_ms + 5_000_000,
+                    "endTimeMs": base_ms + 9_000_000,
+                    "startSoc": 40.0,
+                    "endSoc": 90.0,
+                    "chargedKwh": 8.0,
+                    "maxPowerKw": 11.0,
+                    "avgPowerKw": 10.0,
+                    "maxBatteryTemp": 20.0,
+                    "odometerKm": 1035.0,
+                    "lat": 49.65,
+                    "lon": 13.40,
+                },
+            ],
+            "samples": [
+                # Trailing sample at 1090 km creates a trailing inferred trip 1070 -> 1090
+                {
+                    "id": "s-trail",
+                    "timestampMs": base_ms + 25_000_000,
+                    "soc": 40.0,
+                    "availEnergyKwh": 6.4,
+                    "odometerKm": 1090.0,
+                    "plugConnected": 0,
+                    "batteryTempAvg": 16.0,
+                },
+            ],
+        }
+        assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "A", "lat": 49.58, "lon": 13.42, "radius_m": 200}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "MidCharger", "lat": 49.65, "lon": 13.40, "radius_m": 200}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "B", "lat": 49.73, "lon": 13.36, "radius_m": 200}).status_code == 200
+
+        items = client.get("/api/v1/trips").json()["items"]
+        inferred = [t for t in items if t["is_inferred"]]
+        assert len(inferred) == 3  # 1010->1035, 1035->1060, 1070->1090
+
+        leg1 = next(t for t in inferred if t["start_odometer_km"] == 1010.0)
+        assert leg1["end_odometer_km"] == 1035.0
+        assert leg1["resolved_start_place"] == "A"
+        assert leg1["resolved_end_place"] == "MidCharger"
+
+        leg2 = next(t for t in inferred if t["start_odometer_km"] == 1035.0)
+        assert leg2["end_odometer_km"] == 1060.0
+        assert leg2["resolved_start_place"] == "MidCharger"
+        assert leg2["resolved_end_place"] == "B"
+
+        trailing = next(t for t in inferred if t["start_odometer_km"] == 1070.0)
+        assert trailing["end_odometer_km"] == 1090.0
+        assert trailing["distance_km"] == pytest.approx(20.0)
+        assert trailing["resolved_start_place"] == "B"
+
+        # PATCH override on inferred trip persists
+        assert client.patch(
+            f"/api/v1/trips/{trailing['id']}",
+            json={"end_place": "Cíl C", "note": "Doplněno ručně"},
+        ).status_code == 200
+        updated = next(t for t in client.get("/api/v1/trips").json()["items"] if t["id"] == trailing["id"])
+        assert updated["resolved_end_place"] == "Cíl C"
+        assert updated["note"] == "Doplněno ručně"
+
+        # DELETE dismisses inferred trip
+        assert client.delete(f"/api/v1/trips/{trailing['id']}").status_code == 200
+        remaining_ids = [t["id"] for t in client.get("/api/v1/trips").json()["items"]]
+        assert trailing["id"] not in remaining_ids
+    finally:
+        main_mod.db = old_db
+
+
+def test_route_discontinuity_flatbed_same_odometer(tmp_path):
+    """Same odometer with GPS jump >= 1 km marks route_discontinuity=True without inventing distance."""
+    main_mod, old_db = _make_isolated_client(tmp_path)
+    try:
+        base_ms = 1798100000000
+        payload = {
+            "vin": "VF1AG000000000000",
+            "trips": [
+                {
+                    "id": "t-flat-1",
+                    "startTimeMs": base_ms,
+                    "endTimeMs": base_ms + 600_000,
+                    "startOdometerKm": 5000.0,
+                    "endOdometerKm": 5010.0,
+                    "distanceKm": 10.0,
+                    "startSoc": 80.0,
+                    "endSoc": 70.0,
+                    "energyUsedKwh": 1.6,
+                    "avgConsumptionKwh100": 16.0,
+                    "avgSpeedKmh": 45.0,
+                    "avgBatteryTemp": 15.0,
+                    "startLat": 49.58,
+                    "startLon": 13.42,
+                    "endLat": 49.58,
+                    "endLon": 13.42,
+                },
+                {
+                    "id": "t-flat-2",
+                    "startTimeMs": base_ms + 10_000_000,
+                    "endTimeMs": base_ms + 11_000_000,
+                    "startOdometerKm": 5010.0,
+                    "endOdometerKm": 5020.0,
+                    "distanceKm": 10.0,
+                    "startSoc": 70.0,
+                    "endSoc": 60.0,
+                    "energyUsedKwh": 1.6,
+                    "avgConsumptionKwh100": 16.0,
+                    "avgSpeedKmh": 45.0,
+                    "avgBatteryTemp": 15.0,
+                    "startLat": 49.73,
+                    "startLon": 13.36,
+                    "endLat": 49.73,
+                    "endLon": 13.36,
+                },
+            ],
+        }
+        assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload).status_code == 200
+        trips = client.get("/api/v1/trips").json()["items"]
+        assert len(trips) == 2
+        assert all(not t["is_inferred"] for t in trips)
+        t2 = next(t for t in trips if t["id"] == "t-flat-2")
+        assert t2["route_discontinuity"] is True
+    finally:
+        main_mod.db = old_db
+
+
+def test_charges_return_places_sorted_by_frequency(tmp_path):
+    """GET /api/v1/charges returns charge_places sorted by usage count descending with saved metadata."""
+    main_mod, old_db = _make_isolated_client(tmp_path)
+    try:
+        t0 = 1798200000000
+        payload = {
+            "vin": "VF1AG000000000000",
+            "charges": [
+                {"id": "c-1", "startTimeMs": t0, "endTimeMs": t0 + 1_800_000, "startSoc": 20.0, "endSoc": 60.0, "chargedKwh": 8.0, "odometerKm": 1000.0, "place": "Práce"},
+                {"id": "c-2", "startTimeMs": t0 + 10_000_000, "endTimeMs": t0 + 11_800_000, "startSoc": 30.0, "endSoc": 80.0, "chargedKwh": 10.0, "odometerKm": 1050.0, "place": "Doma"},
+                {"id": "c-3", "startTimeMs": t0 + 20_000_000, "endTimeMs": t0 + 21_800_000, "startSoc": 40.0, "endSoc": 90.0, "chargedKwh": 10.0, "odometerKm": 1100.0, "place": "Doma"},
+                {"id": "c-4", "startTimeMs": t0 + 30_000_000, "endTimeMs": t0 + 31_800_000, "startSoc": 50.0, "endSoc": 100.0, "chargedKwh": 10.0, "odometerKm": 1150.0, "place": "doma"},
+            ],
+        }
+        assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload).status_code == 200
+        assert client.patch("/api/v1/charges/c-1", json={"place": "Práce"}).status_code == 200
+        assert client.patch("/api/v1/charges/c-2", json={"place": "Doma"}).status_code == 200
+        assert client.patch("/api/v1/charges/c-3", json={"place": "Doma"}).status_code == 200
+        assert client.patch("/api/v1/charges/c-4", json={"place": "doma"}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "Doma", "lat": 49.58, "lon": 13.42, "radius_m": 150, "kind": "general"}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "Doma", "lat": 49.58, "lon": 13.42, "radius_m": 150, "kind": "charger", "provider": "ČEZ", "price_per_kwh": 3.7, "currency": "CZK"}).status_code == 200
+        assert client.post("/api/v1/places", json={"name": "Lidl Plzeň", "lat": 49.73, "lon": 13.36, "radius_m": 150, "kind": "charger", "provider": "Lidl"}).status_code == 200
+
+        resp = client.get("/api/v1/charges")
+        assert resp.status_code == 200
+        cp = resp.json()["charge_places"]
+        names = [p["name"] for p in cp]
+        assert names == ["Doma", "Práce", "Lidl Plzeň"]
+        assert cp[0]["count"] == 3
+        assert cp[0]["kind"] == "charger"
+        assert cp[0]["provider"] == "ČEZ"
+        assert cp[0]["price_per_kwh"] == pytest.approx(3.7)
+        assert cp[1]["count"] == 1
+        assert cp[2]["count"] == 0
+        assert cp[2]["provider"] == "Lidl"
+    finally:
+        main_mod.db = old_db
+
+
+def test_bms_charge_history_ingest_and_phantom_cross_check(tmp_path):
+    """Ingests 10-slot BMS charge history, deduplicates upserts, and rejects unconfirmed offline-* charges in covered odo range."""
+    main_mod, old_db = _make_isolated_client(tmp_path)
+    try:
+        t0 = 1798300000000
+        payload = {
+            "vin": "VF1AG000000000000",
+            "charges": [
+                # Confirmed by BMS ledger at 44249
+                {"id": "offline-1000-2000", "startTimeMs": t0, "endTimeMs": t0 + 3_600_000, "startSoc": 50.0, "endSoc": 100.0, "chargedKwh": 8.0, "odometerKm": 44249.0},
+                # Phantom: 44279 is within BMS ledger range [44200, 44300] but has NO matching BMS record
+                {"id": "offline-3000-4000", "startTimeMs": t0 + 10_000_000, "endTimeMs": t0 + 11_000_000, "startSoc": 80.0, "endSoc": 95.0, "chargedKwh": 3.0, "odometerKm": 44279.0},
+            ],
+            "bmsChargeHistory": [
+                {"slotIndex": 0, "odometerKm": 44300.0, "endSoc": 90.0, "durationMin": 90, "tempC": 12.0, "chargeType": 2, "endStatus": 1, "observedAtMs": t0},
+                {"slotIndex": 1, "odometerKm": 44249.0, "endSoc": 100.0, "durationMin": 180, "tempC": 10.0, "chargeType": 1, "endStatus": 1, "observedAtMs": t0},
+                {"slotIndex": 2, "odometerKm": 44200.0, "endSoc": 85.0, "durationMin": 60, "tempC": 11.0, "chargeType": 1, "endStatus": 1, "observedAtMs": t0},
+                # Invalid entry should be skipped
+                {"slotIndex": 3, "odometerKm": 0.0, "endSoc": 50.0, "durationMin": 10, "observedAtMs": t0},
+            ],
+        }
+        r = client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload)
+        assert r.status_code == 200
+        assert r.json()["ingested"]["bms_charge_history"] == 3
+
+        # Re-ingest same slot 0 with newer observedAtMs should deduplicate (count stays 3)
+        r2 = client.post(
+            "/api/v1/ingest",
+            headers={"X-API-Key": "test-secret-key"},
+            json={
+                "vin": "VF1AG000000000000",
+                "bmsChargeHistory": [
+                    {"slotIndex": 0, "odometerKm": 44300.0, "endSoc": 90.0, "durationMin": 90, "observedAtMs": t0 + 60_000},
+                ],
+            },
+        )
+        assert r2.status_code == 200
+        bms_items = client.get("/api/v1/bms-charges").json()["items"]
+        assert len(bms_items) == 3
+        assert bms_items[0]["odometer_km"] == pytest.approx(44300.0)
+        assert bms_items[0]["last_seen_ms"] == t0 + 60_000
+        assert bms_items[0]["first_seen_ms"] == t0
+
+        # Confirmed offline charge stays, unconfirmed one inside covered range is filtered out
+        charge_ids = [c["id"] for c in client.get("/api/v1/charges").json()["items"]]
+        assert "offline-1000-2000" in charge_ids
+        assert "offline-3000-4000" not in charge_ids
+    finally:
+        main_mod.db = old_db

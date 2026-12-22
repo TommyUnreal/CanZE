@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.5] - 2026-12-22
+
+### Added
+- Sync all 10 BMS charge history slots (`7ec.6233d4..d9`) to telemetry server (`bms_charge_history` ledger) for offline charge cross-checking.
+- Reconstruct missing inferred trips and add frequency-sorted charging place selector in dashboard.
+
+### Fixed
+- Guard `BmsChargeHistoryReconciler` against phantom offline charges after driving with stale BMS slot 0 (e.g. `C-27419065`).
+- Add HTTP `execCommand("copy")` clipboard fallback for ID copy buttons in dashboard.
+- Hide unmeasured timestamps, duration, and temperatures on inferred trips and bump HA panel cache-busting to v14.
+
 ## [2.2.4] - 2026-12-20
 
 ### Added

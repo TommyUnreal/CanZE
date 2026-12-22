@@ -59,6 +59,7 @@ class IngestPayload(BaseModel):
     trips: List[Dict[str, Any]] = Field(default_factory=list)
     charges: List[Dict[str, Any]] = Field(default_factory=list)
     snapshots: List[Dict[str, Any]] = Field(default_factory=list)
+    bmsChargeHistory: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class TripMetaUpdate(BaseModel):
@@ -124,10 +125,16 @@ def ingest(payload: IngestPayload, _auth: None = Depends(verify_api_key)) -> Dic
         trips=payload.trips,
         charges=payload.charges,
         snapshots=payload.snapshots,
+        bms_charge_history=payload.bmsChargeHistory,
     )
     summary = db.get_summary(payload.vin or ZOE_VIN)
     mqtt_pub.publish_summary(summary)
     return {"status": "ok", "ingested": counts}
+
+
+@app.get("/api/v1/bms-charges")
+def list_bms_charges() -> Dict[str, Any]:
+    return {"items": db.list_bms_charge_history(ZOE_VIN)}
 
 
 @app.get("/api/v1/summary")
@@ -156,6 +163,7 @@ def patch_trip(trip_id: str, body: TripMetaUpdate) -> Dict[str, Any]:
         start_place=body.start_place,
         end_place=body.end_place,
         note=body.note,
+        vin=ZOE_VIN,
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Trip not found")

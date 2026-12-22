@@ -96,8 +96,9 @@ class LanSyncWorker(
             val trips = dao.getUnsyncedTrips()
             val charges = dao.getUnsyncedCharges()
             val snapshots = dao.getUnsyncedSnapshots()
+            val bmsHistory = TelemetryCollector.getPendingBmsChargeHistory(appContext)
 
-            if (samples.isEmpty() && trips.isEmpty() && charges.isEmpty() && snapshots.isEmpty()) {
+            if (samples.isEmpty() && trips.isEmpty() && charges.isEmpty() && snapshots.isEmpty() && bmsHistory.isEmpty()) {
                 val msg = "All synced (0 pending records)"
                 store.setLastSyncTimeMs(System.currentTimeMillis())
                 store.setLastSyncStatus(msg)
@@ -153,7 +154,8 @@ class LanSyncWorker(
                         cellImbalanceMv = it.cellImbalanceMv, aux12V = it.aux12V,
                         cellVoltages = cells, moduleTemps = temps, activeDtcs = dtcs
                     )
-                }
+                },
+                bmsChargeHistory = bmsHistory
             )
 
             val bodyJson = json.encodeToString(payload)
@@ -170,10 +172,11 @@ class LanSyncWorker(
                         if (trips.isNotEmpty()) dao.markTripsSynced(trips.map { it.id })
                         if (charges.isNotEmpty()) dao.markChargesSynced(charges.map { it.id })
                         if (snapshots.isNotEmpty()) dao.markSnapshotsSynced(snapshots.map { it.id })
+                        if (bmsHistory.isNotEmpty()) TelemetryCollector.markBmsChargeHistorySynced(appContext)
 
                         dao.pruneSyncedSamples(System.currentTimeMillis() - 14L * 24L * 3600L * 1000L)
 
-                        val total = samples.size + trips.size + charges.size + snapshots.size
+                        val total = samples.size + trips.size + charges.size + snapshots.size + bmsHistory.size
                         val msg = "OK: uploaded $total records"
                         store.setLastSyncTimeMs(System.currentTimeMillis())
                         store.setLastSyncStatus(msg)

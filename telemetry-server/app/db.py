@@ -1,9 +1,11 @@
 import csv
+import hashlib
 import io
 import json
 import math
 import os
 import sqlite3
+import statistics
 import time
 import urllib.parse
 import urllib.request
@@ -207,6 +209,9 @@ def _merge_trips(
 
 def _short_id(prefix: str, raw_id: Optional[str]) -> str:
     s = str(raw_id or "")
+    if s.startswith("inferred-"):
+        digest = hashlib.sha1(s.encode("utf-8")).hexdigest()[:6]
+        return f"{prefix}-~{digest}"
     if s.startswith(("offline-", "backfill-")) and len(s) > 8:
         return f"{prefix}-{s[-8:]}"
     return f"{prefix}-{s[:8]}"
@@ -672,6 +677,29 @@ class TelemetryDB:
                     PRIMARY KEY (lat_key, lon_key)
                 );
 
+                CREATE TABLE IF NOT EXISTS inferred_trip_overrides (
+                    id TEXT PRIMARY KEY,
+                    vin TEXT NOT NULL,
+                    start_place TEXT,
+                    end_place TEXT,
+                    note TEXT,
+                    dismissed INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS bms_charge_history (
+                    vin TEXT NOT NULL,
+                    odometer_km REAL NOT NULL,
+                    end_soc REAL NOT NULL,
+                    duration_min INTEGER NOT NULL DEFAULT 0,
+                    temp_c REAL,
+                    charge_type INTEGER,
+                    end_status INTEGER,
+                    slot_index INTEGER,
+                    first_seen_ms INTEGER NOT NULL,
+                    last_seen_ms INTEGER NOT NULL,
+                    PRIMARY KEY (vin, odometer_km, end_soc, duration_min)
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date_ms DESC);
                 """
             )
@@ -716,8 +744,10 @@ class TelemetryDB:
         trips: List[Dict[str, Any]],
         charges: List[Dict[str, Any]],
         snapshots: List[Dict[str, Any]],
+        bms_charge_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, int]:
         ingested_samples = 0
+        ingested_bms = 0
         with self._connect() as conn:
             for s in samples:
                 if _is_sleep_sentinel(s):
@@ -829,12 +859,66 @@ class TelemetryDB:
                     ),
                 )
 
+            now_ms = int(datetime.now().timestamp() * 1000)
+            for item in (bms_charge_history or []):
+                odo = item.get("odometerKm")
+                end_soc = item.get("endSoc")
+                if odo is None or end_soc is None:
+                    continue
+                try:
+                    odo_f = round(float(odo), 1)
+                    soc_f = round(float(end_soc), 1)
+                except (TypeError, ValueError):
+                    continue
+                if odo_f <= 0.0 or not (0.0 <= soc_f <= 100.0):
+                    continue
+                dur_raw = item.get("durationMin")
+                dur_i = int(dur_raw) if dur_raw is not None else 0
+                obs_raw = item.get("observedAtMs")
+                obs_ms = int(obs_raw) if obs_raw is not None and int(obs_raw) > 0 else now_ms
+                conn.execute(
+                    """
+                    INSERT INTO bms_charge_history (
+                        vin, odometer_km, end_soc, duration_min, temp_c, charge_type,
+                        end_status, slot_index, first_seen_ms, last_seen_ms
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(vin, odometer_km, end_soc, duration_min) DO UPDATE SET
+                        temp_c = COALESCE(excluded.temp_c, bms_charge_history.temp_c),
+                        charge_type = COALESCE(excluded.charge_type, bms_charge_history.charge_type),
+                        end_status = COALESCE(excluded.end_status, bms_charge_history.end_status),
+                        slot_index = COALESCE(excluded.slot_index, bms_charge_history.slot_index),
+                        last_seen_ms = MAX(bms_charge_history.last_seen_ms, excluded.last_seen_ms)
+                    """,
+                    (
+                        vin, odo_f, soc_f, dur_i,
+                        item.get("tempC"), item.get("chargeType"),
+                        item.get("endStatus"), item.get("slotIndex"),
+                        obs_ms, obs_ms,
+                    ),
+                )
+                ingested_bms += 1
+
         return {
             "samples": ingested_samples,
             "trips": len(trips),
             "charges": len(charges),
             "snapshots": len(snapshots),
+            "bms_charge_history": ingested_bms,
         }
+
+    def list_bms_charge_history(self, vin: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT * FROM bms_charge_history
+                    WHERE vin = ?
+                    ORDER BY odometer_km DESC, last_seen_ms DESC
+                    """,
+                    (vin,),
+                ).fetchall()
+            ]
 
     def list_places(self) -> List[Dict[str, Any]]:
         with self._connect() as conn:
@@ -1081,6 +1165,68 @@ class TelemetryDB:
         cid = str(row.get("id") or "")
         if not cid.startswith("offline-"):
             return False
+        sentinel_filter = (
+            "AND (soh IS NULL OR soh <= 105) "
+            "AND (battery_temp_avg IS NULL OR battery_temp_avg < 75) "
+            "AND (hv_voltage IS NULL OR hv_voltage < 480)"
+        )
+        # Check 1: Car drove significantly between offline baseline and charge odometer
+        base_ts = _parse_offline_base_ts(cid)
+        curr_odo = row.get("odometer_km")
+        if base_ts is not None and curr_odo is not None:
+            base_sample = conn.execute(
+                f"""
+                SELECT odometer_km FROM samples
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                  AND odometer_km IS NOT NULL AND odometer_km > 0
+                  {sentinel_filter}
+                ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
+                """,
+                (vin, base_ts - 5 * 60_000, base_ts + 5 * 60_000, base_ts),
+            ).fetchone()
+            if base_sample and base_sample["odometer_km"] is not None:
+                if float(curr_odo) - float(base_sample["odometer_km"]) >= 2.0:
+                    return True
+
+        # Check 2: Charge claims much higher end_soc than actual unplugged sample at end_time_ms
+        end_ms = row.get("end_time_ms")
+        end_soc_val = row.get("end_soc")
+        if end_ms is not None and end_soc_val is not None:
+            end_sample = conn.execute(
+                f"""
+                SELECT soc, plug_connected FROM samples
+                WHERE vin = ? AND timestamp_ms BETWEEN ? AND ?
+                  AND soc IS NOT NULL
+                  {sentinel_filter}
+                ORDER BY ABS(timestamp_ms - ?) ASC LIMIT 1
+                """,
+                (vin, int(end_ms) - 2 * 60_000, int(end_ms) + 2 * 60_000, int(end_ms)),
+            ).fetchone()
+            if (
+                end_sample
+                and end_sample["soc"] is not None
+                and end_sample["plug_connected"] == 0
+                and (float(end_soc_val) - float(end_sample["soc"])) >= 15.0
+            ):
+                return True
+
+        # Check 4: Cross-check offline-* charge against authoritative BMS 10-slot ledger if available
+        if str(row.get("id") or "").startswith("offline-") and row.get("odometer_km") is not None:
+            charge_odo = float(row["odometer_km"])
+            bounds = conn.execute(
+                "SELECT MIN(odometer_km) AS min_o, MAX(odometer_km) AS max_o, COUNT(*) AS cnt FROM bms_charge_history WHERE vin = ?",
+                (vin,),
+            ).fetchone()
+            if bounds and bounds["cnt"] and bounds["min_o"] is not None and bounds["max_o"] is not None:
+                if float(bounds["min_o"]) <= charge_odo <= float(bounds["max_o"]):
+                    match = conn.execute(
+                        "SELECT 1 FROM bms_charge_history WHERE vin = ? AND ABS(odometer_km - ?) <= 2.0 LIMIT 1",
+                        (vin, charge_odo),
+                    ).fetchone()
+                    if match is None:
+                        return True
+
+        # Check 3: Original sleep-sentinel check (0% -> >5% with sentinel temp or nearby bad sample)
         start_soc = float(row.get("start_soc") or 0.0)
         end_soc = float(row.get("end_soc") or 0.0)
         if start_soc != 0.0 or end_soc <= 5.0:
@@ -1103,6 +1249,521 @@ class TelemetryDB:
         ).fetchone()
         return bad is not None
 
+    def _estimate_pack_capacity_kwh(
+        self,
+        samples: List[Dict[str, Any]],
+        snapshots: List[Dict[str, Any]],
+    ) -> float:
+        ratios: List[float] = []
+        for s in samples:
+            soc = s.get("soc")
+            avail = s.get("avail_energy_kwh")
+            if soc is None or avail is None:
+                continue
+            soc_f = float(soc)
+            avail_f = float(avail)
+            if soc_f >= 15.0 and avail_f > 1.0:
+                ratios.append(avail_f / (soc_f / 100.0))
+        if ratios:
+            return float(statistics.median(ratios))
+        for sn in reversed(snapshots):
+            soh = sn.get("soh")
+            if soh is not None and 10.0 <= float(soh) <= 105.0:
+                return 22.0 * (float(soh) / 100.0)
+        return 15.5
+
+    def _build_inferred_trip(
+        self,
+        vin: str,
+        w_start: Dict[str, Any],
+        w_end: Dict[str, Any],
+        samples: List[Dict[str, Any]],
+        snapshots: List[Dict[str, Any]],
+        charges: List[Dict[str, Any]],
+        est_cap_kwh: float,
+        overrides: Dict[str, Dict[str, Any]],
+    ) -> Optional[Dict[str, Any]]:
+        o_start = w_start.get("odo")
+        o_end = w_end.get("odo")
+        t_start_bound = int(w_start.get("ts") or 0)
+        t_end_bound = int(w_end.get("ts") or t_start_bound)
+        if t_end_bound < t_start_bound:
+            t_end_bound = t_start_bound
+
+        # Find latest timestamp where vehicle was still at o_start
+        depart_after_ms = t_start_bound
+        if o_start is not None:
+            o_s_max = float(o_start) + 0.5
+            for s in samples:
+                ts = int(s["timestamp_ms"])
+                if ts < t_start_bound or ts > t_end_bound:
+                    continue
+                if s.get("odometer_km") is not None and float(s["odometer_km"]) <= o_s_max:
+                    if ts > depart_after_ms:
+                        depart_after_ms = ts
+            for sn in snapshots:
+                ts = int(sn["timestamp_ms"])
+                if ts < t_start_bound or ts > t_end_bound:
+                    continue
+                if sn.get("odometer_km") is not None and float(sn["odometer_km"]) <= o_s_max:
+                    if ts > depart_after_ms:
+                        depart_after_ms = ts
+            for c in charges:
+                c_end = int(c.get("end_time_ms") or c.get("start_time_ms") or 0)
+                if c_end < t_start_bound or c_end > t_end_bound:
+                    continue
+                if c.get("odometer_km") is not None and float(c["odometer_km"]) <= o_s_max:
+                    if c_end > depart_after_ms:
+                        depart_after_ms = c_end
+
+        # Find earliest timestamp where vehicle had already arrived at o_end
+        arrived_by_ms = t_end_bound
+        if o_end is not None:
+            o_e_min = float(o_end) - 0.5
+            for s in samples:
+                ts = int(s["timestamp_ms"])
+                if ts < depart_after_ms or ts > t_end_bound:
+                    continue
+                if s.get("odometer_km") is not None and float(s["odometer_km"]) >= o_e_min:
+                    arrived_by_ms = ts
+                    break
+            for sn in snapshots:
+                ts = int(sn["timestamp_ms"])
+                if ts < depart_after_ms or ts > arrived_by_ms:
+                    continue
+                if sn.get("odometer_km") is not None and float(sn["odometer_km"]) >= o_e_min:
+                    arrived_by_ms = ts
+                    break
+            for c in charges:
+                c_start = int(c.get("start_time_ms") or 0)
+                if c_start < depart_after_ms or c_start > arrived_by_ms:
+                    continue
+                if c.get("odometer_km") is not None and float(c["odometer_km"]) >= o_e_min:
+                    arrived_by_ms = c_start
+                    break
+        if arrived_by_ms < depart_after_ms:
+            arrived_by_ms = depart_after_ms
+
+        # Battery start state: latest valid reading in [t_start_bound, arrived_by_ms] with odo <= o_start + 0.5
+        start_soc: Optional[float] = float(w_start["soc"]) if w_start.get("soc") is not None else None
+        start_avail: Optional[float] = float(w_start["avail_kwh"]) if w_start.get("avail_kwh") is not None else None
+        best_start_ts = t_start_bound
+        if o_start is not None:
+            o_s_max = float(o_start) + 0.5
+            for s in samples:
+                ts = int(s["timestamp_ms"])
+                if ts < t_start_bound or ts > arrived_by_ms:
+                    continue
+                if s.get("odometer_km") is not None and float(s["odometer_km"]) <= o_s_max:
+                    if ts >= best_start_ts:
+                        if s.get("soc") is not None:
+                            start_soc = float(s["soc"])
+                            best_start_ts = ts
+                        if s.get("avail_energy_kwh") is not None and float(s["avail_energy_kwh"]) >= 0:
+                            start_avail = float(s["avail_energy_kwh"])
+                            best_start_ts = ts
+            for c in charges:
+                c_end = int(c.get("end_time_ms") or c.get("start_time_ms") or 0)
+                if c_end < t_start_bound or c_end > arrived_by_ms:
+                    continue
+                if c.get("odometer_km") is not None and float(c["odometer_km"]) <= o_s_max:
+                    if c_end >= best_start_ts and c.get("end_soc") is not None:
+                        start_soc = float(c["end_soc"])
+                        best_start_ts = c_end
+            for sn in snapshots:
+                ts = int(sn["timestamp_ms"])
+                if ts < t_start_bound or ts > arrived_by_ms:
+                    continue
+                if sn.get("odometer_km") is not None and float(sn["odometer_km"]) <= o_s_max:
+                    if ts >= best_start_ts and sn.get("avail_energy_kwh") is not None and float(sn["avail_energy_kwh"]) >= 0:
+                        start_avail = float(sn["avail_energy_kwh"])
+                        best_start_ts = ts
+
+        # Battery end state: earliest valid reading in [depart_after_ms, t_end_bound] with odo >= o_end - 0.5
+        end_soc: Optional[float] = float(w_end["soc"]) if w_end.get("soc") is not None else None
+        end_avail: Optional[float] = float(w_end["avail_kwh"]) if w_end.get("avail_kwh") is not None else None
+        best_end_ts = t_end_bound + 1
+        if o_end is not None:
+            o_e_min = float(o_end) - 0.5
+            for s in samples:
+                ts = int(s["timestamp_ms"])
+                if ts < depart_after_ms or ts > t_end_bound:
+                    continue
+                if s.get("odometer_km") is not None and float(s["odometer_km"]) >= o_e_min:
+                    if ts < best_end_ts:
+                        if s.get("soc") is not None:
+                            end_soc = float(s["soc"])
+                            best_end_ts = ts
+                        if s.get("avail_energy_kwh") is not None and float(s["avail_energy_kwh"]) >= 0:
+                            end_avail = float(s["avail_energy_kwh"])
+                            best_end_ts = ts
+                    elif ts == best_end_ts:
+                        if end_soc is None and s.get("soc") is not None:
+                            end_soc = float(s["soc"])
+                        if end_avail is None and s.get("avail_energy_kwh") is not None and float(s["avail_energy_kwh"]) >= 0:
+                            end_avail = float(s["avail_energy_kwh"])
+            for c in charges:
+                c_start = int(c.get("start_time_ms") or 0)
+                if c_start < depart_after_ms or c_start > t_end_bound:
+                    continue
+                if c.get("odometer_km") is not None and float(c["odometer_km"]) >= o_e_min:
+                    if c_start < best_end_ts and c.get("start_soc") is not None:
+                        end_soc = float(c["start_soc"])
+                        best_end_ts = c_start
+            for sn in snapshots:
+                ts = int(sn["timestamp_ms"])
+                if ts < depart_after_ms or ts > t_end_bound:
+                    continue
+                if sn.get("odometer_km") is not None and float(sn["odometer_km"]) >= o_e_min:
+                    if ts <= best_end_ts and sn.get("avail_energy_kwh") is not None and float(sn["avail_energy_kwh"]) >= 0:
+                        if ts < best_end_ts or end_avail is None:
+                            end_avail = float(sn["avail_energy_kwh"])
+                            best_end_ts = min(best_end_ts, ts)
+
+        # Deterministic ID
+        if o_start is not None and o_end is not None:
+            trip_id = f"inferred-{int(round(float(o_start)))}-{int(round(float(o_end)))}-{depart_after_ms}"
+        else:
+            trip_id = f"inferred-loc-{depart_after_ms}-{arrived_by_ms}"
+
+        override = overrides.get(trip_id)
+        if override and int(override.get("dismissed") or 0) == 1:
+            return None
+
+        # Distance
+        dist_km: Optional[float] = None
+        if o_start is not None and o_end is not None and float(o_end) >= float(o_start):
+            dist_km = round(float(o_end) - float(o_start), 1)
+        elif (
+            w_start.get("lat") is not None and w_start.get("lon") is not None
+            and w_end.get("lat") is not None and w_end.get("lon") is not None
+        ):
+            dist_km = round(_haversine_m(float(w_start["lat"]), float(w_start["lon"]), float(w_end["lat"]), float(w_end["lon"])) / 1000.0, 1)
+
+        # Energy used
+        energy_used: Optional[float] = None
+        if start_avail is not None and end_avail is not None and start_avail > end_avail:
+            energy_used = round(start_avail - end_avail, 3)
+        elif start_soc is not None and end_soc is not None and start_soc > end_soc:
+            energy_used = round(((start_soc - end_soc) / 100.0) * est_cap_kwh, 3)
+
+        avg_cons: Optional[float] = None
+        if energy_used is not None and dist_km is not None and dist_km > 0:
+            avg_cons = round((energy_used / dist_km) * 100.0, 2)
+
+        # Exact departure/arrival time and driving duration cannot be determined for inferred trips
+        duration_min = None
+        time_estimated = True
+
+        # Temperatures cannot be attributed accurately to an inferred trip window
+        avg_bat_temp = None
+        avg_out_temp = None
+
+        # Basis tags
+        basis_parts: List[str] = []
+        if o_start is not None and o_end is not None:
+            basis_parts.append("odometer")
+        if energy_used is not None or (start_soc is not None and end_soc is not None):
+            basis_parts.append("battery")
+        if w_start.get("place") or w_end.get("place") or w_start.get("lat") is not None or w_end.get("lat") is not None:
+            basis_parts.append("location")
+        inferred_basis = "+".join(basis_parts) if basis_parts else "odometer"
+
+        start_place = (override.get("start_place") if override and override.get("start_place") is not None else None)
+        end_place = (override.get("end_place") if override and override.get("end_place") is not None else None)
+        note = (override.get("note") if override and override.get("note") is not None else None)
+        resolved_start = start_place.strip() if (start_place and start_place.strip()) else w_start.get("place")
+        resolved_end = end_place.strip() if (end_place and end_place.strip()) else w_end.get("place")
+
+        return {
+            "id": trip_id,
+            "vin": vin,
+            "short_id": _short_id("T", trip_id),
+            "merged_ids": [trip_id],
+            "segment_count": 1,
+            "start_time_ms": depart_after_ms,
+            "end_time_ms": arrived_by_ms,
+            "duration_min": duration_min,
+            "total_duration_min": duration_min,
+            "pause_min": 0,
+            "start_odometer_km": float(o_start) if o_start is not None else None,
+            "end_odometer_km": float(o_end) if o_end is not None else None,
+            "distance_km": dist_km,
+            "start_soc": round(start_soc, 2) if start_soc is not None else None,
+            "end_soc": round(end_soc, 2) if end_soc is not None else None,
+            "energy_used_kwh": energy_used,
+            "avg_consumption_kwh100": avg_cons,
+            "avg_speed_kmh": None,
+            "avg_battery_temp": avg_bat_temp,
+            "avg_outside_temp": avg_out_temp,
+            "start_lat": w_start.get("lat"),
+            "start_lon": w_start.get("lon"),
+            "end_lat": w_end.get("lat"),
+            "end_lon": w_end.get("lon"),
+            "start_place": start_place if start_place is not None else None,
+            "end_place": end_place if end_place is not None else None,
+            "resolved_start_place": resolved_start,
+            "resolved_end_place": resolved_end,
+            "note": note,
+            "month": _month_from_ms(depart_after_ms),
+            "is_inferred": True,
+            "inferred_basis": inferred_basis,
+            "time_estimated": time_estimated,
+            "route_discontinuity": False,
+        }
+
+    def _get_all_trips(
+        self,
+        conn: sqlite3.Connection,
+        vin: str,
+        places: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
+            ).fetchall()
+        ]
+        recorded = _merge_trips(
+            [self._enrich_trip(r, places, conn=conn) for r in rows],
+            max_pause_min=30,
+            energy_lookup=self._make_energy_lookup(conn, vin),
+        )
+        for t in recorded:
+            t["is_inferred"] = False
+            t["inferred_basis"] = None
+            t["time_estimated"] = False
+            t["route_discontinuity"] = False
+
+        if not recorded:
+            return []
+
+        recorded_asc = sorted(
+            recorded,
+            key=lambda t: (t.get("start_time_ms") or 0, t.get("end_time_ms") or 0),
+        )
+
+        override_rows = conn.execute(
+            "SELECT * FROM inferred_trip_overrides WHERE vin = ?", (vin,)
+        ).fetchall()
+        overrides = {r["id"]: dict(r) for r in override_rows}
+
+        charge_rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM charges WHERE vin = ? ORDER BY start_time_ms ASC", (vin,)
+            ).fetchall()
+        ]
+        valid_charge_rows = [r for r in charge_rows if not self._is_phantom_offline_charge(conn, vin, r)]
+        trip_intervals = [(r["start_time_ms"], r["end_time_ms"]) for r in rows]
+        charges_merged = _merge_charges(
+            [self._enrich_charge(r, places, conn=conn) for r in valid_charge_rows],
+            max_gap_min=30,
+            same_odo_max_gap_min=720,
+            sample_stats_lookup=self._make_charge_stats_lookup(conn, vin),
+            trip_intervals=trip_intervals,
+        )
+        charges_asc = sorted(charges_merged, key=lambda c: c.get("start_time_ms") or 0)
+
+        samples = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT timestamp_ms, odometer_km, soc, avail_energy_kwh, battery_temp_avg, outside_temp, plug_connected
+                FROM samples
+                WHERE vin = ?
+                  AND (soh IS NULL OR soh <= 105)
+                  AND (battery_temp_avg IS NULL OR battery_temp_avg < 75)
+                  AND (hv_voltage IS NULL OR hv_voltage < 480)
+                ORDER BY timestamp_ms ASC
+                """,
+                (vin,),
+            ).fetchall()
+        ]
+        snapshots = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT timestamp_ms, odometer_km, soh, avail_energy_kwh
+                FROM snapshots
+                WHERE vin = ? AND (soh IS NULL OR soh <= 105)
+                ORDER BY timestamp_ms ASC
+                """,
+                (vin,),
+            ).fetchall()
+        ]
+        est_cap_kwh = self._estimate_pack_capacity_kwh(samples, snapshots)
+
+        inferred: List[Dict[str, Any]] = []
+
+        def _append_chain(w_start: Dict[str, Any], w_end: Dict[str, Any], mid_charges: List[Dict[str, Any]]) -> None:
+            if not mid_charges:
+                leg = self._build_inferred_trip(vin, w_start, w_end, samples, snapshots, charges_asc, est_cap_kwh, overrides)
+                if leg is not None:
+                    inferred.append(leg)
+                return
+            chain_start = w_start
+            for c in mid_charges:
+                c_arr = {
+                    "ts": int(c.get("start_time_ms") or 0),
+                    "odo": c.get("odometer_km"),
+                    "lat": c.get("lat"),
+                    "lon": c.get("lon"),
+                    "place": c.get("resolved_place"),
+                    "soc": c.get("start_soc"),
+                    "avail_kwh": None,
+                }
+                leg = self._build_inferred_trip(vin, chain_start, c_arr, samples, snapshots, charges_asc, est_cap_kwh, overrides)
+                if leg is not None:
+                    inferred.append(leg)
+                chain_start = {
+                    "ts": int(c.get("end_time_ms") or c.get("start_time_ms") or 0),
+                    "odo": c.get("odometer_km"),
+                    "lat": c.get("lat"),
+                    "lon": c.get("lon"),
+                    "place": c.get("resolved_place"),
+                    "soc": c.get("end_soc"),
+                    "avail_kwh": None,
+                }
+            leg_last = self._build_inferred_trip(vin, chain_start, w_end, samples, snapshots, charges_asc, est_cap_kwh, overrides)
+            if leg_last is not None:
+                inferred.append(leg_last)
+
+        # Gaps between consecutive recorded trips
+        for i in range(len(recorded_asc) - 1):
+            prev_t = recorded_asc[i]
+            next_t = recorded_asc[i + 1]
+            o1 = prev_t.get("end_odometer_km")
+            o2 = next_t.get("start_odometer_km")
+
+            p1 = (prev_t.get("resolved_end_place") or "").strip()
+            p2 = (next_t.get("resolved_start_place") or "").strip()
+            has_gps1 = prev_t.get("end_lat") is not None and prev_t.get("end_lon") is not None
+            has_gps2 = next_t.get("start_lat") is not None and next_t.get("start_lon") is not None
+            gps_dist_m = (
+                _haversine_m(float(prev_t["end_lat"]), float(prev_t["end_lon"]), float(next_t["start_lat"]), float(next_t["start_lon"]))
+                if (has_gps1 and has_gps2)
+                else None
+            )
+
+            odo_gap = (o1 is not None and o2 is not None and (float(o2) - float(o1)) >= 1.0)
+            loc_gap_no_odo = (
+                (o1 is None or o2 is None)
+                and (
+                    (gps_dist_m is not None and gps_dist_m >= 500.0)
+                    or (p1 and p2 and p1.lower() != p2.lower())
+                )
+            )
+
+            if odo_gap or loc_gap_no_odo:
+                prev_end_ms = int(prev_t.get("end_time_ms") or 0)
+                next_start_ms = int(next_t.get("start_time_ms") or 0)
+                mid_charges = [
+                    c for c in charges_asc
+                    if c.get("odometer_km") is not None
+                    and o1 is not None and o2 is not None
+                    and float(o1) + 1.0 <= float(c["odometer_km"]) <= float(o2) - 1.0
+                    and (c.get("start_time_ms") or 0) >= prev_end_ms
+                    and (c.get("end_time_ms") or c.get("start_time_ms") or 0) <= next_start_ms
+                ]
+                w_start = {
+                    "ts": prev_end_ms,
+                    "odo": o1,
+                    "lat": prev_t.get("end_lat"),
+                    "lon": prev_t.get("end_lon"),
+                    "place": p1 or None,
+                    "soc": prev_t.get("end_soc"),
+                    "avail_kwh": None,
+                }
+                w_end = {
+                    "ts": next_start_ms,
+                    "odo": o2,
+                    "lat": next_t.get("start_lat"),
+                    "lon": next_t.get("start_lon"),
+                    "place": p2 or None,
+                    "soc": next_t.get("start_soc"),
+                    "avail_kwh": None,
+                }
+                _append_chain(w_start, w_end, mid_charges)
+            elif o1 is not None and o2 is not None and abs(float(o2) - float(o1)) < 1.0:
+                # Continuity fill when odometer matches
+                if not p1 and p2:
+                    prev_t["resolved_end_place"] = p2
+                    if not has_gps1 and has_gps2:
+                        prev_t["end_lat"] = next_t.get("start_lat")
+                        prev_t["end_lon"] = next_t.get("start_lon")
+                elif not p2 and p1:
+                    next_t["resolved_start_place"] = p1
+                    if not has_gps2 and has_gps1:
+                        next_t["start_lat"] = prev_t.get("end_lat")
+                        next_t["start_lon"] = prev_t.get("end_lon")
+                if gps_dist_m is not None and gps_dist_m >= 1000.0:
+                    next_t["route_discontinuity"] = True
+
+        # Trailing gap after the last recorded trip (from valid charges or valid samples only, NOT snapshots-only)
+        last_t = recorded_asc[-1]
+        last_odo = last_t.get("end_odometer_km")
+        last_end_ms = int(last_t.get("end_time_ms") or 0)
+        if last_odo is not None:
+            trailing_candidates: List[Dict[str, Any]] = []
+            for s in samples:
+                ts = int(s["timestamp_ms"])
+                odo = s.get("odometer_km")
+                if ts > last_end_ms and odo is not None and float(odo) >= float(last_odo) + 1.0:
+                    trailing_candidates.append({
+                        "ts": ts,
+                        "odo": float(odo),
+                        "lat": None,
+                        "lon": None,
+                        "place": None,
+                        "soc": s.get("soc"),
+                        "avail_kwh": s.get("avail_energy_kwh"),
+                    })
+            for c in charges_asc:
+                ts = int(c.get("start_time_ms") or 0)
+                odo = c.get("odometer_km")
+                if ts > last_end_ms and odo is not None and float(odo) >= float(last_odo) + 1.0:
+                    trailing_candidates.append({
+                        "ts": ts,
+                        "odo": float(odo),
+                        "lat": c.get("lat"),
+                        "lon": c.get("lon"),
+                        "place": c.get("resolved_place"),
+                        "soc": c.get("start_soc"),
+                        "avail_kwh": None,
+                    })
+            if trailing_candidates:
+                max_odo = max(tc["odo"] for tc in trailing_candidates)
+                # Prefer the earliest candidate at max_odo (with place/GPS if available)
+                at_max = [tc for tc in trailing_candidates if tc["odo"] >= max_odo - 0.5]
+                at_max.sort(key=lambda x: (0 if x.get("place") else 1, x["ts"]))
+                end_cand = at_max[0]
+                end_ts_max = max(tc["ts"] for tc in at_max)
+                mid_charges = [
+                    c for c in charges_asc
+                    if c.get("odometer_km") is not None
+                    and float(last_odo) + 1.0 <= float(c["odometer_km"]) <= float(max_odo) - 1.0
+                    and (c.get("start_time_ms") or 0) > last_end_ms
+                    and (c.get("end_time_ms") or c.get("start_time_ms") or 0) <= end_ts_max
+                ]
+                w_start = {
+                    "ts": last_end_ms,
+                    "odo": last_odo,
+                    "lat": last_t.get("end_lat"),
+                    "lon": last_t.get("end_lon"),
+                    "place": (last_t.get("resolved_end_place") or "").strip() or None,
+                    "soc": last_t.get("end_soc"),
+                    "avail_kwh": None,
+                }
+                _append_chain(w_start, end_cand, mid_charges)
+
+        combined = recorded_asc + inferred
+        return sorted(
+            combined,
+            key=lambda t: (t.get("start_time_ms") or 0, t.get("end_odometer_km") or 0),
+            reverse=True,
+        )
+
     def _get_trip_intervals(self, conn: sqlite3.Connection, vin: str) -> List[tuple]:
         return [
             (r["start_time_ms"], r["end_time_ms"])
@@ -1121,17 +1782,7 @@ class TelemetryDB:
     ) -> Dict[str, Any]:
         places = self.list_places()
         with self._connect() as conn:
-            rows = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
-                ).fetchall()
-            ]
-            enriched = _merge_trips(
-                [self._enrich_trip(r, places, conn=conn) for r in rows],
-                max_pause_min=30,
-                energy_lookup=self._make_energy_lookup(conn, vin),
-            )
+            enriched = self._get_all_trips(conn, vin, places)
         available_months = sorted({r["month"] for r in enriched if r.get("month")}, reverse=True)
 
         filtered = enriched
@@ -1147,12 +1798,24 @@ class TelemetryDB:
                 or ql in (r.get("month") or "").lower()
                 or ql in str(r.get("id") or "").lower()
                 or ql in str(r.get("short_id") or "").lower()
+                or (
+                    r.get("is_inferred")
+                    and (ql in "dopočítáno" or ql in "dopocitano" or ql in "inferred" or ql in "estimated")
+                )
                 or any(ql in str(mid).lower() for mid in (r.get("merged_ids") or []))
             ]
 
         total_dist = sum(float(r.get("distance_km") or 0.0) for r in filtered)
-        total_energy = sum(float(r.get("energy_used_kwh") or 0.0) for r in filtered)
-        avg_cons = round((total_energy / total_dist) * 100.0, 1) if total_dist > 0 else None
+        total_energy = sum(float(r.get("energy_used_kwh") or 0.0) for r in filtered if r.get("energy_used_kwh") is not None)
+        cons_trips = [
+            r for r in filtered
+            if r.get("energy_used_kwh") is not None and float(r["energy_used_kwh"]) > 0
+            and r.get("distance_km") is not None and float(r["distance_km"]) > 0
+        ]
+        cons_dist = sum(float(r["distance_km"]) for r in cons_trips)
+        cons_energy = sum(float(r["energy_used_kwh"]) for r in cons_trips)
+        avg_cons = round((cons_energy / cons_dist) * 100.0, 1) if cons_dist > 0 else None
+        inferred_count = sum(1 for r in filtered if r.get("is_inferred"))
 
         safe_limit = max(1, min(int(limit), 500))
         safe_offset = max(0, int(offset))
@@ -1161,6 +1824,7 @@ class TelemetryDB:
             "total": len(filtered),
             "filtered_totals": {
                 "count": len(filtered),
+                "inferred_count": inferred_count,
                 "distance_km": round(total_dist, 1),
                 "energy_used_kwh": round(total_energy, 2),
                 "avg_consumption_kwh100": avg_cons,
@@ -1197,6 +1861,58 @@ class TelemetryDB:
             )
         available_months = sorted({r["month"] for r in enriched if r.get("month")}, reverse=True)
 
+        # Build frequency-sorted charging places (combining usage in valid charges + saved places)
+        place_counts: Dict[str, Dict[str, Any]] = {}
+        for r in enriched:
+            pname = (r.get("resolved_place") or "").strip()
+            if not pname:
+                continue
+            pkey = pname.lower()
+            if pkey not in place_counts:
+                place_counts[pkey] = {
+                    "name": pname,
+                    "count": 0,
+                    "kind": None,
+                    "provider": None,
+                    "price_per_kwh": None,
+                    "currency": None,
+                }
+            place_counts[pkey]["count"] += 1
+
+        for p in places:
+            pname = (p.get("name") or "").strip()
+            if not pname:
+                continue
+            pkey = pname.lower()
+            p_kind = p.get("kind") or "general"
+            if pkey not in place_counts:
+                place_counts[pkey] = {
+                    "name": pname,
+                    "count": 0,
+                    "kind": p_kind,
+                    "provider": p.get("provider"),
+                    "price_per_kwh": p.get("price_per_kwh"),
+                    "currency": p.get("currency"),
+                }
+            else:
+                existing = place_counts[pkey]
+                # Prefer kind == "charger" metadata when duplicate names exist (e.g. Doma)
+                if existing["kind"] != "charger" or p_kind == "charger":
+                    existing["name"] = pname
+                    if p_kind == "charger" or existing["kind"] is None:
+                        existing["kind"] = p_kind
+                    if p.get("provider") and (p_kind == "charger" or not existing["provider"]):
+                        existing["provider"] = p.get("provider")
+                    if p.get("price_per_kwh") is not None and (p_kind == "charger" or existing["price_per_kwh"] is None):
+                        existing["price_per_kwh"] = p.get("price_per_kwh")
+                    if p.get("currency") and (p_kind == "charger" or not existing["currency"]):
+                        existing["currency"] = p.get("currency")
+
+        charge_places = sorted(
+            place_counts.values(),
+            key=lambda x: (-x["count"], 0 if x["kind"] == "charger" else 1, x["name"].lower()),
+        )
+
         filtered = enriched
         if month:
             filtered = [r for r in filtered if r.get("month") == month]
@@ -1230,6 +1946,7 @@ class TelemetryDB:
                 "total_cost": round(total_cost, 2),
             },
             "available_months": available_months,
+            "charge_places": charge_places,
         }
 
     def update_trip_meta(
@@ -1238,8 +1955,29 @@ class TelemetryDB:
         start_place: Optional[str] = None,
         end_place: Optional[str] = None,
         note: Optional[str] = None,
+        vin: Optional[str] = None,
     ) -> bool:
         with self._connect() as conn:
+            if trip_id.startswith("inferred-"):
+                target_vin = vin or ""
+                if not target_vin:
+                    row = conn.execute(
+                        "SELECT vin FROM trips LIMIT 1"
+                    ).fetchone()
+                    target_vin = row["vin"] if row else ""
+                conn.execute(
+                    """
+                    INSERT INTO inferred_trip_overrides (id, vin, start_place, end_place, note, dismissed)
+                    VALUES (?, ?, ?, ?, ?, 0)
+                    ON CONFLICT(id) DO UPDATE SET
+                        start_place = COALESCE(excluded.start_place, inferred_trip_overrides.start_place),
+                        end_place = COALESCE(excluded.end_place, inferred_trip_overrides.end_place),
+                        note = COALESCE(excluded.note, inferred_trip_overrides.note),
+                        dismissed = 0
+                    """,
+                    (trip_id, target_vin, start_place, end_place, note),
+                )
+                return True
             cur = conn.execute(
                 """
                 UPDATE trips SET
@@ -1295,11 +2033,24 @@ class TelemetryDB:
     def delete_trip(self, vin: str, trip_id: str) -> bool:
         all_trips = self.list_trips(vin, limit=5000, offset=0)["items"]
         target_ids = [trip_id]
+        is_inferred = trip_id.startswith("inferred-")
         for t in all_trips:
             if t.get("id") == trip_id or t.get("short_id") == trip_id:
-                target_ids = list(t.get("merged_ids") or [trip_id])
+                target_ids = list(t.get("merged_ids") or [t["id"]])
+                is_inferred = bool(t.get("is_inferred"))
                 break
         with self._connect() as conn:
+            if is_inferred:
+                for tid in target_ids:
+                    conn.execute(
+                        """
+                        INSERT INTO inferred_trip_overrides (id, vin, dismissed)
+                        VALUES (?, ?, 1)
+                        ON CONFLICT(id) DO UPDATE SET dismissed = 1
+                        """,
+                        (tid, vin),
+                    )
+                return True
             deleted = 0
             for tid in target_ids:
                 cur = conn.execute("DELETE FROM trips WHERE vin = ? AND id = ?", (vin, tid))
@@ -1466,11 +2217,7 @@ class TelemetryDB:
                 sample_stats_lookup=stats_lookup,
                 trip_intervals=trip_intervals,
             )
-            all_trips = _merge_trips(
-                [self._enrich_trip(r, places, conn=conn) for r in trip_rows],
-                max_pause_min=30,
-                energy_lookup=self._make_energy_lookup(conn, vin),
-            )
+            all_trips = self._get_all_trips(conn, vin, places)
         expenses = self.list_expenses(vin)
 
         charging_cost = round(sum(float(c.get("converted_total_cost") or 0.0) for c in all_charges), 2)
@@ -1602,24 +2349,30 @@ class TelemetryDB:
         if kind == "trips":
             data = self.list_trips(vin, limit=5000, offset=0)["items"]
             writer.writerow([
-                "ID", "Start date", "End date", "Duration (min)", "From", "To",
+                "ID", "Source", "Start date", "End date", "Duration (min)", "From", "To",
                 "Start lat", "Start lon", "End lat", "End lon",
                 "Distance (km)", "SoC start (%)", "SoC end (%)",
                 "Energy (kWh)", "Avg consumption (kWh/100km)", "Avg speed (km/h)",
                 "Battery temp (°C)", "Note",
             ])
             for t in data:
-                s_dt = datetime.fromtimestamp(t["start_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("start_time_ms") else ""
-                e_dt = datetime.fromtimestamp(t["end_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("end_time_ms") else ""
+                is_inf = bool(t.get("is_inferred"))
+                s_dt = "" if is_inf else (datetime.fromtimestamp(t["start_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("start_time_ms") else "")
+                e_dt = "" if is_inf else (datetime.fromtimestamp(t["end_time_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M") if t.get("end_time_ms") else "")
                 writer.writerow([
                     t.get("short_id") or t.get("id") or "",
+                    "inferred" if is_inf else "recorded",
                     s_dt, e_dt, t.get("duration_min") or "",
                     t.get("resolved_start_place") or "", t.get("resolved_end_place") or "",
                     t.get("start_lat") or "", t.get("start_lon") or "",
                     t.get("end_lat") or "", t.get("end_lon") or "",
-                    t.get("distance_km") or 0, t.get("start_soc") or 0, t.get("end_soc") or 0,
-                    t.get("energy_used_kwh") or 0, t.get("avg_consumption_kwh100") or 0,
-                    t.get("avg_speed_kmh") or 0, t.get("avg_battery_temp") or 0,
+                    t.get("distance_km") if t.get("distance_km") is not None else "",
+                    t.get("start_soc") if t.get("start_soc") is not None else "",
+                    t.get("end_soc") if t.get("end_soc") is not None else "",
+                    t.get("energy_used_kwh") if t.get("energy_used_kwh") is not None else "",
+                    t.get("avg_consumption_kwh100") if t.get("avg_consumption_kwh100") is not None else "",
+                    t.get("avg_speed_kmh") if t.get("avg_speed_kmh") is not None else "",
+                    t.get("avg_battery_temp") if t.get("avg_battery_temp") is not None else "",
                     t.get("note") or "",
                 ])
         elif kind == "charges":
@@ -1690,17 +2443,7 @@ class TelemetryDB:
                 """,
                 (vin, vin, vin, vin, vin),
             ).fetchone()
-            trip_energy_lookup = self._make_energy_lookup(conn, vin)
-            all_trips_merged = _merge_trips(
-                [
-                    self._enrich_trip(dict(r), places, conn=conn)
-                    for r in conn.execute(
-                        "SELECT * FROM trips WHERE vin = ? ORDER BY start_time_ms DESC", (vin,)
-                    ).fetchall()
-                ],
-                max_pause_min=30,
-                energy_lookup=trip_energy_lookup,
-            )
+            all_trips_merged = self._get_all_trips(conn, vin, places)
             recent_trips = all_trips_merged[:20]
             charge_stats_lookup = self._make_charge_stats_lookup(conn, vin)
             trip_intervals = self._get_trip_intervals(conn, vin)
@@ -1795,14 +2538,20 @@ class TelemetryDB:
             m = t.get("month")
             if not m:
                 continue
-            bucket = monthly_trips_agg.setdefault(m, {"count": 0, "dist": 0.0, "energy": 0.0})
+            bucket = monthly_trips_agg.setdefault(m, {"count": 0, "dist": 0.0, "energy": 0.0, "cons_dist": 0.0, "cons_energy": 0.0})
             bucket["count"] += 1
-            bucket["dist"] += float(t.get("distance_km") or 0.0)
-            bucket["energy"] += float(t.get("energy_used_kwh") or 0.0)
+            d_km = float(t.get("distance_km") or 0.0)
+            bucket["dist"] += d_km
+            if t.get("energy_used_kwh") is not None:
+                e_kwh = float(t["energy_used_kwh"])
+                bucket["energy"] += e_kwh
+                if e_kwh > 0 and d_km > 0:
+                    bucket["cons_dist"] += d_km
+                    bucket["cons_energy"] += e_kwh
         for m, bucket in monthly_trips_agg.items():
             dist = round(bucket["dist"], 1)
             energy = round(bucket["energy"], 2)
-            avg_cons = round((energy / dist) * 100.0, 1) if dist > 0 else None
+            avg_cons = round((bucket["cons_energy"] / bucket["cons_dist"]) * 100.0, 1) if bucket["cons_dist"] > 0 else None
             monthly_map[m] = {
                 "month": m,
                 "trip_count": int(bucket["count"]),
@@ -1851,9 +2600,15 @@ class TelemetryDB:
             },
         )
 
-        avg_consumption_30d: Optional[float] = None
-        if avg30 and avg30["d"] and avg30["d"] > 0:
-            avg_consumption_30d = round((avg30["e"] / avg30["d"]) * 100.0, 2)
+        trips_30d = [
+            t for t in all_trips_merged
+            if (t.get("start_time_ms") or 0) >= ms_30d
+            and t.get("distance_km") is not None and float(t["distance_km"]) > 0
+            and t.get("energy_used_kwh") is not None and float(t["energy_used_kwh"]) > 0
+        ]
+        dist_30d = sum(float(t["distance_km"]) for t in trips_30d)
+        energy_30d = sum(float(t["energy_used_kwh"]) for t in trips_30d)
+        avg_consumption_30d: Optional[float] = round((energy_30d / dist_30d) * 100.0, 2) if dist_30d > 0 else None
 
         sample_dict = dict(latest_sample) if latest_sample else {}
         snap_dict = dict(latest_snapshot) if latest_snapshot else {}

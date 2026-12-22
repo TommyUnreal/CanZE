@@ -87,6 +87,10 @@ object TelemetryCollector {
     private const val CORE_POLL_INTERVAL_MS = 5_000
     private const val BMS_HIST_POLL_INTERVAL_MS = 60_000
     private const val BASELINE_PREFS_NAME = "canze_telemetry_baseline"
+    private const val BMS_HISTORY_PREFS_NAME = "canze_telemetry_bms_history"
+    private const val BMS_HISTORY_JSON_KEY = "slots_json"
+    private const val BMS_HISTORY_SIG_KEY = "slots_sig"
+    private const val BMS_HISTORY_DIRTY_KEY = "dirty"
     private const val DETECTOR_STATE_PREFS_NAME = "canze_telemetry_detector_state"
     private const val DETECTOR_STATE_KEY = "active_state_json"
 
@@ -98,15 +102,19 @@ object TelemetryCollector {
     @Volatile
     private var lastBaseline: ChargeBaseline? = null
 
-    private val BMS_HIST_SIDS = listOf(
-        Sid.Total_kWh,
-        Sid.Counter_Full,
-        Sid.Counter_Partial,
-        SID_BMS_HIST_KM_0,
-        SID_BMS_HIST_SOC_0,
-        SID_BMS_HIST_TMP_0,
-        SID_BMS_HIST_DUR_0
-    )
+    private val BMS_HIST_SIDS: List<String> = buildList {
+        add(Sid.Total_kWh)
+        add(Sid.Counter_Full)
+        add(Sid.Counter_Partial)
+        for (i in 0 until 10) {
+            add("${Sid.Preamble_KM}${240 - i * 24}")
+            add("${Sid.Preamble_END}${96 - i * 8}")
+            add("${Sid.Preamble_TYP}${96 - i * 8}")
+            add("${Sid.Preamble_SOC}${168 - i * 16}")
+            add("${Sid.Preamble_TMP}${96 - i * 8}")
+            add("${Sid.Preamble_DUR}${168 - i * 16}")
+        }
+    }
 
     private val CORE_TELEMETRY_SIDS = listOf(
         Sid.SoC,
@@ -240,6 +248,28 @@ object TelemetryCollector {
             tempC = num(SID_BMS_HIST_TMP_0),
             durationMin = num(SID_BMS_HIST_DUR_0)?.toInt()
         ).takeIf { it.isValid }
+
+        val bmsHistorySlots = (0 until 10).mapNotNull { i ->
+            val km = num("${Sid.Preamble_KM}${240 - i * 24}")
+            val endSoc = num("${Sid.Preamble_SOC}${168 - i * 16}")
+            if (km == null || km <= 0.0 || endSoc == null || endSoc !in 0.0..100.0) {
+                null
+            } else {
+                BmsChargeHistoryDto(
+                    slotIndex = i,
+                    odometerKm = km,
+                    endSoc = endSoc,
+                    durationMin = num("${Sid.Preamble_DUR}${168 - i * 16}")?.toInt(),
+                    tempC = num("${Sid.Preamble_TMP}${96 - i * 8}"),
+                    chargeType = num("${Sid.Preamble_TYP}${96 - i * 8}")?.toInt(),
+                    endStatus = num("${Sid.Preamble_END}${96 - i * 8}")?.toInt(),
+                    observedAtMs = now
+                )
+            }
+        }
+        if (bmsHistorySlots.isNotEmpty()) {
+            persistBmsChargeHistoryIfChanged(ctx, bmsHistorySlots)
+        }
 
         val offlineCharge: ChargeSessionEntity?
         var updatedBaseline: ChargeBaseline?
@@ -548,6 +578,35 @@ object TelemetryCollector {
         baseline.totalChargeCount?.let { editor.putInt("total_charge_count", it) }
         baseline.lastBmsHistSignature?.let { editor.putString("last_bms_sig", it) }
         editor.apply()
+    }
+
+    fun getPendingBmsChargeHistory(context: Context): List<BmsChargeHistoryDto> {
+        val prefs = context.applicationContext.getSharedPreferences(BMS_HISTORY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(BMS_HISTORY_DIRTY_KEY, false)) return emptyList()
+        val raw = prefs.getString(BMS_HISTORY_JSON_KEY, null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<BmsChargeHistoryDto>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun markBmsChargeHistorySynced(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(BMS_HISTORY_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(BMS_HISTORY_DIRTY_KEY, false).apply()
+    }
+
+    private fun persistBmsChargeHistoryIfChanged(context: Context, slots: List<BmsChargeHistoryDto>) {
+        val sig = slots.joinToString("|") { s ->
+            "${s.odometerKm.toInt()}:${s.endSoc.toInt()}:${s.durationMin ?: -1}:${s.chargeType ?: -1}:${s.endStatus ?: -1}"
+        }
+        val prefs = context.applicationContext.getSharedPreferences(BMS_HISTORY_PREFS_NAME, Context.MODE_PRIVATE)
+        val prevSig = prefs.getString(BMS_HISTORY_SIG_KEY, null)
+        if (sig == prevSig) return
+        val encoded = runCatching { json.encodeToString(slots) }.getOrNull() ?: return
+        prefs.edit()
+            .putString(BMS_HISTORY_JSON_KEY, encoded)
+            .putString(BMS_HISTORY_SIG_KEY, sig)
+            .putBoolean(BMS_HISTORY_DIRTY_KEY, true)
+            .apply()
     }
 
     private fun loadDetectorState(context: Context): TripChargeDetector.ActiveDetectorState? {
