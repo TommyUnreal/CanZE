@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] - 2026-12-23
+
+### Changed
+- Updated `README.md` and `docs/HOME_ASSISTANT.md` to reflect dynamic ECU discovery, DTC clear/history, firmware history, Room v4 telemetry, and the 8-tab Home Assistant panel.
+
+### Removed
+- Removed tracked IDE files (`.idea/`), legacy `fastlane/` assets, and obsolete `NEWS.json`; simplified `.gitignore` to ignore `.idea/`.
+
 ## [2.3.1] - 2026-12-23
 
 ### Fixed
@@ -231,9 +239,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Fixed crash (*panic*) when converting settings (`1.55a`).
 
-[Unreleased]: https://github.com/TommyUnreal/CanZE/compare/master...HEAD
-[2.1.0]: https://github.com/TommyUnreal/CanZE/compare/e9554a60...HEAD
-[2.0.0]: https://github.com/TommyUnreal/CanZE/compare/e9554a60...HEAD
+[Unreleased]: https://github.com/TommyUnreal/CanZE/compare/v2.3.2...HEAD
+[2.3.2]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.3.2
+[2.3.1]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.3.1
+[2.2.5]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.2.5
+[2.2.4]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.2.4
+[2.2.2]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.2.2
+[2.2.1]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.2.1
+[2.2.0]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.2.0
+[2.1.0]: https://github.com/TommyUnreal/CanZE/releases/tag/v2.1.0
+[2.0.0]: https://github.com/TommyUnreal/CanZE/compare/e9554a60...v2.1.0
 [1.68-beta2]: https://github.com/fesch/CanZE/commit/62ce73cb
 [1.60]: https://github.com/fesch/CanZE/commit/2329e2f1
 [1.59]: https://github.com/fesch/CanZE/commit/e8849c84

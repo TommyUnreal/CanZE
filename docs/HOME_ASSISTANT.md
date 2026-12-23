@@ -17,8 +17,8 @@ flowchart LR
     E --> F["zoe_panel sidebar<br/>(HA UI)"]
 ```
 
-- **Offline-first collection:** The phone queues samples, trips, charges, and DTCs in a local Room database and uploads them automatically over home Wi-Fi.
-- **Long-term storage:** `zoe-telemetry` stores history in SQLite (WAL mode) and computes aggregations (30-day consumption, monthly summaries, SOH curve, odometer history, charging history, and saved places).
+- **Offline-first collection:** The phone queues samples, trips, charges, `dtc_events`, and the 10-slot `bms_charge_history` ledger in a local Room database (`v1 → v4`) and uploads them automatically over home Wi-Fi.
+- **Long-term storage:** `zoe-telemetry` stores history in SQLite (WAL mode) and computes aggregations (30-day consumption, monthly summaries, SOH curve, odometer history, charging history with outside temperature, offline charge reconciliation, DTC history, and service/maintenance cost tracking).
 - **Private Home Assistant access:** MQTT feeds 24 sensors under the `ZOE` device. The web history browser embeds as a custom `zoe_panel` sidebar panel that proxies requests through Home Assistant's authenticated API (`/api/zoe_panel/...`).
 
 ## 1. Deploy `zoe-telemetry` and Mosquitto (Docker)
@@ -141,7 +141,7 @@ zoe_panel:
 
 3. By default, `zoe_panel` proxies requests to `http://127.0.0.1:8124/api/v1` (adjust `BACKEND_BASE` in `custom_components/zoe_panel/__init__.py` if `zoe-telemetry` runs on another host).
 4. *(Optional)* Import the Lovelace dashboard template from [`telemetry-server/homeassistant/zoe-dashboard.yaml`](../telemetry-server/homeassistant/zoe-dashboard.yaml) and replace `VF1AG000000000000` / `<SERVER_IP>`.
-5. Restart Home Assistant. The **Renault ZOE** sidebar item appears with 5 tabs (*Overview*, *Trips*, *Charging*, *Charts* with `1W` / `2W` / `1M` / `6M` / `1Y` / `5Y` / `All time` range buttons, and *Battery & Places*), automatic light/dark theme sync with HA, and an `EN / CS` language switcher.
+5. Restart Home Assistant. The **Renault ZOE** sidebar item appears with 8 tabs (*Overview*, *Trips*, *Charging*, *Costs*, *Charts* with `1W` / `2W` / `1M` / `6M` / `1Y` / `5Y` / `All time` range buttons, *Battery*, *Diagnostics*, and *Settings* for saved places, providers, and pricing), automatic light/dark theme sync with HA, and an `EN / CS` language switcher.
 
 To run the backend unit tests locally:
 

@@ -1,12 +1,5 @@
-# old manual entries
-/.idea/workspace.xml
-/.idea/libraries
-/.idea/misc.xml
-/.idea/modules.xml
-/.idea/usage.statistics.xml
-/.idea/tasks.xml
-/.idea/assetWizardSettings.xml
-/.idea/caches/
+# Android Studio / IntelliJ IDE
+.idea/
 /projectFilesBackup/
 gradle.xml
 /app/google-services.json
