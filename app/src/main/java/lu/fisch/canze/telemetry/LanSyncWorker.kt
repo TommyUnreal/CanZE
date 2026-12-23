@@ -96,9 +96,10 @@ class LanSyncWorker(
             val trips = dao.getUnsyncedTrips()
             val charges = dao.getUnsyncedCharges()
             val snapshots = dao.getUnsyncedSnapshots()
+            val dtcEvents = dao.getUnsyncedDtcEvents()
             val bmsHistory = TelemetryCollector.getPendingBmsChargeHistory(appContext)
 
-            if (samples.isEmpty() && trips.isEmpty() && charges.isEmpty() && snapshots.isEmpty() && bmsHistory.isEmpty()) {
+            if (samples.isEmpty() && trips.isEmpty() && charges.isEmpty() && snapshots.isEmpty() && dtcEvents.isEmpty() && bmsHistory.isEmpty()) {
                 val msg = "All synced (0 pending records)"
                 store.setLastSyncTimeMs(System.currentTimeMillis())
                 store.setLastSyncStatus(msg)
@@ -155,7 +156,18 @@ class LanSyncWorker(
                         cellVoltages = cells, moduleTemps = temps, activeDtcs = dtcs
                     )
                 },
-                bmsChargeHistory = bmsHistory
+                bmsChargeHistory = bmsHistory,
+                dtcEvents = dtcEvents.map {
+                    DtcEventDto(
+                        id = it.id, timestampMs = it.timestampMs, ecu = it.ecu,
+                        code = it.code, rawId = it.rawId, eventType = it.eventType,
+                        severity = it.severity, titleCs = it.titleCs, flags = it.flags,
+                        odometerKm = it.odometerKm, carMileageKm = it.carMileageKm,
+                        carOccurrenceCount = it.carOccurrenceCount,
+                        timesDetected = it.timesDetected, timesCleared = it.timesCleared,
+                        isRecurring = it.isRecurring, note = it.note
+                    )
+                }
             )
 
             val bodyJson = json.encodeToString(payload)
@@ -172,11 +184,12 @@ class LanSyncWorker(
                         if (trips.isNotEmpty()) dao.markTripsSynced(trips.map { it.id })
                         if (charges.isNotEmpty()) dao.markChargesSynced(charges.map { it.id })
                         if (snapshots.isNotEmpty()) dao.markSnapshotsSynced(snapshots.map { it.id })
+                        if (dtcEvents.isNotEmpty()) dao.markDtcEventsSynced(dtcEvents.map { it.id })
                         if (bmsHistory.isNotEmpty()) TelemetryCollector.markBmsChargeHistorySynced(appContext)
 
                         dao.pruneSyncedSamples(System.currentTimeMillis() - 14L * 24L * 3600L * 1000L)
 
-                        val total = samples.size + trips.size + charges.size + snapshots.size + bmsHistory.size
+                        val total = samples.size + trips.size + charges.size + snapshots.size + dtcEvents.size + bmsHistory.size
                         val msg = "OK: uploaded $total records"
                         store.setLastSyncTimeMs(System.currentTimeMillis())
                         store.setLastSyncStatus(msg)

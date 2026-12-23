@@ -939,3 +939,95 @@ def test_bms_charge_history_ingest_and_phantom_cross_check(tmp_path):
         assert "offline-3000-4000" not in charge_ids
     finally:
         main_mod.db = old_db
+
+
+def test_dtc_events_ingest_filter_note_delete_and_csv():
+    t0 = 1797800000000
+    payload = {
+        "vin": "VF1AG000000000000",
+        "dtcEvents": [
+            {
+                "id": "dtc-ev-1",
+                "timestampMs": t0,
+                "ecu": "BCB-OBC",
+                "code": "DTC33E2",
+                "rawId": "33E292",
+                "eventType": "DETECTED",
+                "severity": "WARNING",
+                "titleCs": "Chyba nabíječky",
+                "flags": "active",
+                "odometerKm": 82500.0,
+                "carMileageKm": 82450,
+                "carOccurrenceCount": 2,
+                "timesDetected": 1,
+                "timesCleared": 0,
+                "isRecurring": False,
+                "note": None,
+            },
+            {
+                "id": "dtc-ev-2",
+                "timestampMs": t0 + 60_000,
+                "ecu": "BCB-OBC",
+                "code": "DTC33E2",
+                "rawId": "33E292",
+                "eventType": "CLEARED",
+                "severity": "WARNING",
+                "titleCs": "Chyba nabíječky",
+                "flags": "",
+                "odometerKm": 82501.0,
+                "timesDetected": 1,
+                "timesCleared": 1,
+                "isRecurring": False,
+                "note": "Po výměně 12V",
+            },
+        ],
+    }
+    res = client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=payload)
+    assert res.status_code == 200
+    assert res.json()["ingested"]["dtc_events"] == 2
+
+    listing = client.get("/api/v1/dtc-events").json()
+    assert listing["stats"]["total"] >= 2
+    assert listing["stats"]["cleared"] >= 1
+    assert "BCB-OBC" in listing["ecus"]
+
+    filtered = client.get("/api/v1/dtc-events", params={"ecu": "BCB-OBC", "event_type": "CLEARED"}).json()
+    assert any(it["id"] == "dtc-ev-2" for it in filtered["items"])
+
+    patched = client.patch("/api/v1/dtc-events/dtc-ev-1", json={"note": "Ověřeno v servisu"})
+    assert patched.status_code == 200
+    recheck = client.get("/api/v1/dtc-events", params={"q": "Ověřeno"}).json()
+    assert len(recheck["items"]) == 1
+    assert recheck["items"][0]["id"] == "dtc-ev-1"
+
+    csv_resp = client.get("/api/v1/export/dtc-events.csv")
+    assert csv_resp.status_code == 200
+    assert "DTC33E2" in csv_resp.text
+    assert "BCB-OBC" in csv_resp.text
+
+    # Re-ingesting with note=None must clear a previously saved note
+    clear_note_payload = {
+        "vin": "VF1AG000000000000",
+        "dtcEvents": [
+            {
+                "id": "dtc-ev-1",
+                "timestampMs": t0,
+                "ecu": "BCB-OBC",
+                "code": "DTC33E2",
+                "rawId": "33E292",
+                "eventType": "DETECTED",
+                "severity": "WARNING",
+                "titleCs": "Chyba nabíječky",
+                "flags": "active",
+                "note": None,
+            }
+        ],
+    }
+    assert client.post("/api/v1/ingest", headers={"X-API-Key": "test-secret-key"}, json=clear_note_payload).status_code == 200
+    after_clear = client.get("/api/v1/dtc-events", params={"ecu": "BCB-OBC"}).json()["items"]
+    ev1 = next(it for it in after_clear if it["id"] == "dtc-ev-1")
+    assert ev1["note"] is None
+
+    deleted = client.delete("/api/v1/dtc-events/dtc-ev-1")
+    assert deleted.status_code == 200
+    assert client.delete("/api/v1/dtc-events/dtc-ev-1").status_code == 404

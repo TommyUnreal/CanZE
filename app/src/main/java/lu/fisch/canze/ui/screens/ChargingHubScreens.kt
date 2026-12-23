@@ -3,24 +3,26 @@ package lu.fisch.canze.ui.screens
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.SyncLoopingPager
 import lu.fisch.canze.ui.components.loopingActualTab
-import lu.fisch.canze.ui.components.loopingNearestTargetPage
 import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ElectricalServices
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,11 +31,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import lu.fisch.canze.R
@@ -56,13 +60,14 @@ import lu.fisch.canze.ui.components.SectionHeader
 import lu.fisch.canze.ui.components.StatusBadge
 import lu.fisch.canze.ui.components.SubtabIconBar
 import lu.fisch.canze.ui.components.SubtabIconItem
+import lu.fisch.canze.ui.components.formatEnumField
 import lu.fisch.canze.ui.theme.CanzeTokens
 import java.util.Locale
 
 internal val CHARGING_SUBTABS = listOf(
     SubtabIconItem(R.string.ui_chg_tab_overview, Icons.Filled.Dashboard),
     SubtabIconItem(R.string.ui_chg_tab_prediction, Icons.Filled.Schedule),
-    SubtabIconItem(R.string.ui_chg_tab_graphs, Icons.Filled.ShowChart),
+    SubtabIconItem(R.string.ui_chg_tab_graphs, Icons.AutoMirrored.Filled.ShowChart),
     SubtabIconItem(R.string.ui_chg_tab_history, Icons.Filled.History),
     SubtabIconItem(R.string.ui_chg_tab_chameleon, Icons.Filled.ElectricalServices)
 )
@@ -77,41 +82,30 @@ fun ChargingHubScreen(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tabCount = CHARGING_SUBTABS.size
     val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
-    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
-    val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(selectedTab) {
-        if (currentTab != selectedTab) {
-            pagerState.animateScrollToPage(
-                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
-            )
+    SyncLoopingPager(
+        pagerState = pagerState,
+        selectedTab = selectedTab,
+        tabCount = tabCount,
+        onPageSettled = { settledTab ->
+            onSelectTab(settledTab)
+            onActiveScreenChanged(routeKeyForChargingTab(settledTab))
         }
-    }
-    LaunchedEffect(currentTab) {
-        if (currentTab != selectedTab) {
-            onSelectTab(currentTab)
-            onActiveScreenChanged(routeKeyForChargingTab(currentTab))
-        }
-    }
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+            .padding(horizontal = 12.dp, vertical = if (isLandscape) 6.dp else 8.dp),
         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
         if (!isLandscape) {
             SubtabIconBar(
                 items = CHARGING_SUBTABS,
-                selectedIndex = currentTab,
+                selectedIndex = selectedTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForChargingTab(idx))
-                    coroutineScope.launch {
-                        pagerState.animateScrollToPage(
-                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
-                        )
-                    }
                 }
             )
         }
@@ -126,7 +120,7 @@ fun ChargingHubScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
             ) {
                 when (page) {
                     0 -> ChargingOverviewContent(onExplainMetric)
@@ -245,7 +239,11 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
     }
 
     CanzeCard(accentColor = if (chaStatus == 3) colors.charge else null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             StatusBadge(
                 text = statusLabel,
                 color = if (chaStatus == 3) colors.charge else if (chaStatus == 4) colors.critical else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -266,12 +264,12 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
         )
     }
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MetricTile(
             stringResource(R.string.ui_chg_power),
             chargingPowerKw?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
             "kW",
-            Modifier.weight(1f),
+            Modifier.weight(1f).fillMaxHeight(),
             accentColor = colors.charge,
             onClick = { onExplainMetric("charging_power") }
         )
@@ -279,16 +277,16 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
             stringResource(R.string.ui_chg_max_pilot),
             pilotAmps?.let { String.format(Locale.US, "%.0f", it) } ?: "--",
             "A",
-            Modifier.weight(1f),
+            Modifier.weight(1f).fillMaxHeight(),
             onClick = { onExplainMetric("pilot_amps") }
         )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(stringResource(R.string.ui_chg_max_battery_in), fields[Sid.MaxCharge]?.format(1) ?: "--", "kW", Modifier.weight(1f), onClick = { onExplainMetric("charging_power") })
-        MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), onClick = { onExplainMetric("hv_temp") })
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_chg_max_battery_in), fields[Sid.MaxCharge]?.format(1) ?: "--", "kW", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("charging_power") })
+        MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("hv_temp") })
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricTile(stringResource(R.string.ui_chg_avail_energy), fields[Sid.AvailableEnergy]?.format(1) ?: "--", "kWh", Modifier.weight(1f), onClick = { onExplainMetric("avail_energy") })
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(stringResource(R.string.ui_chg_avail_energy), fields[Sid.AvailableEnergy]?.format(1) ?: "--", "kWh", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("avail_energy") })
         val tripState by DrivingTripTracker.state.collectAsState()
         val effRange = RangeEstimator.resolveEffectiveRangeKm(
             rawRangeKm = fields[Sid.RangeEstimate]?.takeIf { it.isValid }?.value,
@@ -301,7 +299,7 @@ private fun ChargingOverviewContent(onExplainMetric: (String) -> Unit) {
         val rangeVal = effRange?.let {
             (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f", it.km)
         } ?: "--"
-        MetricTile(stringResource(R.string.ui_chg_range), rangeVal, "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
+        MetricTile(stringResource(R.string.ui_chg_range), rangeVal, "km", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("range") })
     }
 }
 
@@ -326,7 +324,7 @@ private fun ChargingPredictionContent(onExplainMetric: (String) -> Unit) {
         KeyValueRow(stringResource(R.string.ui_drv_battery_temp), "${fields[Sid.HvTemp]?.format(1) ?: "--"} °C", onClick = { onExplainMetric("hv_temp") })
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = CanzeTokens.colors.borderSubtle)
-        targets.forEach { target ->
+        targets.forEachIndexed { idx, target ->
             val eta = if (!soc.isNaN() && pwr > 0.5 && target > soc) {
                 val neededKwh = ((target - soc) / 100.0) * targetCapacityKwh * 1.12 // ~12% AC Chameleon overhead
                 val mins = (neededKwh / pwr * 60.0).toInt()
@@ -337,6 +335,9 @@ private fun ChargingPredictionContent(onExplainMetric: (String) -> Unit) {
                 "--"
             }
             KeyValueRow(stringResource(R.string.ui_chg_target_fmt, target), eta)
+            if (idx < targets.lastIndex) {
+                HorizontalDivider(color = CanzeTokens.colors.borderSubtle)
+            }
         }
     }
 }
@@ -487,7 +488,8 @@ private fun ChargingHistoryContent() {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "#${row.index} • $odoText",
@@ -503,22 +505,28 @@ private fun ChargingHistoryContent() {
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "${stringResource(R.string.label_EndSoc)}: $socText",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.charge
+                            color = colors.charge,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "${stringResource(R.string.label_HistDuration)}: $durText",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "${stringResource(R.string.label_EndBatteryTemp)}: $tempText",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -540,6 +548,9 @@ private fun ChargingTechContent(onExplainMetric: (String) -> Unit) {
     )
     val colors = CanzeTokens.colors
     val gr = fields[Sid.GroundResistance]?.value ?: Double.NaN
+    val mainsTypeLabels = stringArrayResource(R.array.list_MainsCurrentType)
+    val supervisorLabels = stringArrayResource(R.array.list_SupervisorState)
+    val completionLabels = stringArrayResource(R.array.list_CompletionStatus)
     CanzeCard {
         SectionHeader(stringResource(R.string.ui_chg_grid_header))
         KeyValueRow(stringResource(R.string.ui_chg_mains_power), "${fields[Sid.MainsActivePower]?.formatInt() ?: "--"} W")
@@ -558,8 +569,8 @@ private fun ChargingTechContent(onExplainMetric: (String) -> Unit) {
         KeyValueRow(stringResource(R.string.ui_chg_phase_voltage), "${fields[Sid.PhaseVoltage1]?.formatInt() ?: "--"} / ${fields[Sid.PhaseVoltage2]?.formatInt() ?: "--"} / ${fields[Sid.PhaseVoltage3]?.formatInt() ?: "--"} V")
         KeyValueRow(stringResource(R.string.ui_chg_phase_current), "${fields[Sid.Phase1currentRMS]?.format(1) ?: "--"} / ${fields[Sid.Phase2CurrentRMS]?.format(1) ?: "--"} / ${fields[Sid.Phase3CurrentRMS]?.format(1) ?: "--"} A")
         HorizontalDivider(color = colors.borderSubtle)
-        KeyValueRow(stringResource(R.string.ui_chg_mains_type), fields[Sid.MainsCurrentType]?.formatInt() ?: "--")
-        KeyValueRow(stringResource(R.string.ui_chg_supervisor_state), fields[Sid.SupervisorState]?.formatInt() ?: "--")
-        KeyValueRow(stringResource(R.string.ui_chg_completion_status), fields[Sid.CompletionStatus]?.formatInt() ?: "--")
+        KeyValueRow(stringResource(R.string.ui_chg_mains_type), formatEnumField(fields[Sid.MainsCurrentType]?.value, mainsTypeLabels))
+        KeyValueRow(stringResource(R.string.ui_chg_supervisor_state), formatEnumField(fields[Sid.SupervisorState]?.value, supervisorLabels))
+        KeyValueRow(stringResource(R.string.ui_chg_completion_status), formatEnumField(fields[Sid.CompletionStatus]?.value, completionLabels))
     }
 }

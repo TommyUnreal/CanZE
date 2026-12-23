@@ -700,7 +700,28 @@ class TelemetryDB:
                     PRIMARY KEY (vin, odometer_km, end_soc, duration_min)
                 );
 
+                CREATE TABLE IF NOT EXISTS dtc_events (
+                    id TEXT PRIMARY KEY,
+                    vin TEXT NOT NULL,
+                    timestamp_ms INTEGER NOT NULL,
+                    ecu TEXT NOT NULL,
+                    code TEXT NOT NULL,
+                    raw_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    title_cs TEXT NOT NULL,
+                    flags TEXT DEFAULT '',
+                    odometer_km REAL,
+                    car_mileage_km INTEGER,
+                    car_occurrence_count INTEGER,
+                    times_detected INTEGER NOT NULL DEFAULT 1,
+                    times_cleared INTEGER NOT NULL DEFAULT 0,
+                    is_recurring INTEGER NOT NULL DEFAULT 0,
+                    note TEXT
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date_ms DESC);
+                CREATE INDEX IF NOT EXISTS idx_dtc_events_ts ON dtc_events(timestamp_ms DESC);
                 """
             )
             # Idempotent migrations for existing SQLite databases created before GPS/places/billing support
@@ -745,9 +766,11 @@ class TelemetryDB:
         charges: List[Dict[str, Any]],
         snapshots: List[Dict[str, Any]],
         bms_charge_history: Optional[List[Dict[str, Any]]] = None,
+        dtc_events: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, int]:
         ingested_samples = 0
         ingested_bms = 0
+        ingested_dtc = 0
         with self._connect() as conn:
             for s in samples:
                 if _is_sleep_sentinel(s):
@@ -898,13 +921,169 @@ class TelemetryDB:
                 )
                 ingested_bms += 1
 
+            for ev in (dtc_events or []):
+                ev_id = ev.get("id")
+                if not ev_id:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO dtc_events (
+                        id, vin, timestamp_ms, ecu, code, raw_id, event_type,
+                        severity, title_cs, flags, odometer_km, car_mileage_km,
+                        car_occurrence_count, times_detected, times_cleared,
+                        is_recurring, note
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        note = excluded.note,
+                        flags = COALESCE(excluded.flags, dtc_events.flags),
+                        car_mileage_km = COALESCE(excluded.car_mileage_km, dtc_events.car_mileage_km),
+                        car_occurrence_count = COALESCE(excluded.car_occurrence_count, dtc_events.car_occurrence_count),
+                        times_detected = excluded.times_detected,
+                        times_cleared = excluded.times_cleared,
+                        is_recurring = excluded.is_recurring
+                    """,
+                    (
+                        ev_id,
+                        vin,
+                        int(ev.get("timestampMs") or now_ms),
+                        str(ev.get("ecu") or ""),
+                        str(ev.get("code") or ""),
+                        str(ev.get("rawId") or ""),
+                        str(ev.get("eventType") or "DETECTED"),
+                        str(ev.get("severity") or "WARNING"),
+                        str(ev.get("titleCs") or ""),
+                        str(ev.get("flags") or ""),
+                        ev.get("odometerKm"),
+                        ev.get("carMileageKm"),
+                        ev.get("carOccurrenceCount"),
+                        int(ev.get("timesDetected") or 1),
+                        int(ev.get("timesCleared") or 0),
+                        1 if ev.get("isRecurring") else 0,
+                        ev.get("note"),
+                    ),
+                )
+                ingested_dtc += 1
+
         return {
             "samples": ingested_samples,
             "trips": len(trips),
             "charges": len(charges),
             "snapshots": len(snapshots),
             "bms_charge_history": ingested_bms,
+            "dtc_events": ingested_dtc,
         }
+
+    def list_dtc_events(
+        self,
+        vin: str,
+        ecu: Optional[str] = None,
+        event_type: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: int = 200,
+    ) -> Dict[str, Any]:
+        clauses = ["vin = ?"]
+        params: List[Any] = [vin]
+        if ecu and ecu.upper() != "ALL":
+            clauses.append("UPPER(ecu) = ?")
+            params.append(ecu.upper())
+        if event_type and event_type.upper() != "ALL":
+            clauses.append("UPPER(event_type) = ?")
+            params.append(event_type.upper())
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append("(code LIKE ? OR ecu LIKE ? OR title_cs LIKE ? OR COALESCE(note, '') LIKE ? OR raw_id LIKE ?)")
+            params.extend([like, like, like, like, like])
+        where_sql = " AND ".join(clauses)
+        params.append(limit)
+        with self._connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT * FROM dtc_events
+                    WHERE {where_sql}
+                    ORDER BY timestamp_ms DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    params,
+                ).fetchall()
+            ]
+            all_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT ecu, raw_id, event_type, is_recurring FROM dtc_events WHERE vin = ? ORDER BY timestamp_ms DESC, rowid DESC",
+                    (vin,),
+                ).fetchall()
+            ]
+        latest_by_key: Dict[str, Dict[str, Any]] = {}
+        ecus = set()
+        for r in all_rows:
+            ecus.add(r["ecu"])
+            k = f"{r['ecu'].upper()}|{r['raw_id'].upper()}"
+            if k not in latest_by_key:
+                latest_by_key[k] = r
+        active_count = sum(
+            1 for r in latest_by_key.values()
+            if r["event_type"] in ("DETECTED", "REAPPEARED", "PERSISTED_AFTER_CLEAR")
+        )
+        recurring_count = sum(
+            1 for r in latest_by_key.values()
+            if r["event_type"] == "REAPPEARED" or r["is_recurring"]
+        )
+        cleared_count = sum(1 for r in all_rows if r["event_type"] == "CLEARED")
+        return {
+            "items": rows,
+            "ecus": sorted(ecus),
+            "stats": {
+                "active": active_count,
+                "recurring": recurring_count,
+                "cleared": cleared_count,
+                "total": len(all_rows),
+            },
+        }
+
+    def update_dtc_event_note(self, vin: str, event_id: str, note: Optional[str]) -> bool:
+        cleaned = note.strip() if note and note.strip() else None
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE dtc_events SET note = ? WHERE vin = ? AND id = ?",
+                (cleaned, vin, event_id),
+            )
+            return cur.rowcount > 0
+
+    def delete_dtc_event(self, vin: str, event_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM dtc_events WHERE vin = ? AND id = ?",
+                (vin, event_id),
+            )
+            return cur.rowcount > 0
+
+    def export_dtc_events_csv(self, vin: str) -> str:
+        data = self.list_dtc_events(vin, limit=2000)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "Timestamp", "ECU", "Code", "Raw ID", "Event Type", "Severity",
+            "Title", "Flags", "Odometer (km)", "ECU Mileage (km)",
+            "ECU Occurrences", "Times Detected", "Times Cleared", "Recurring", "Note",
+        ])
+        for r in data["items"]:
+            ts_str = ""
+            if r.get("timestamp_ms"):
+                try:
+                    ts_str = datetime.fromtimestamp(r["timestamp_ms"] / 1000.0).strftime("%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    ts_str = ""
+            writer.writerow([
+                ts_str, r.get("ecu", ""), r.get("code", ""), r.get("raw_id", ""),
+                r.get("event_type", ""), r.get("severity", ""), r.get("title_cs", ""),
+                r.get("flags", ""), r.get("odometer_km") or "", r.get("car_mileage_km") or "",
+                r.get("car_occurrence_count") or "", r.get("times_detected", 1),
+                r.get("times_cleared", 0), "Yes" if r.get("is_recurring") else "No",
+                r.get("note") or "",
+            ])
+        return buf.getvalue()
 
     def list_bms_charge_history(self, vin: str) -> List[Dict[str, Any]]:
         with self._connect() as conn:

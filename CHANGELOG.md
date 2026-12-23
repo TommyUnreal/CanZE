@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-12-23
+
+### Fixed
+- Deferred `TripChargeDetector.process()` while waiting for full reconnect data (`SoC` + `AvailableEnergy`) and avoided overwriting the pre-gap baseline when finalizing a stale charge, preventing overnight offline charges from being lost.
+
+## [2.3.0] - 2026-12-23
+
+### Added
+- Dedicated Compose **DTC Clear** subtab under Diagnostics with per-ECU and bulk UDS `14 FF FF FF` clear, driving safety lock, post-clear verification, and Copy/Share report.
+- DTC Codes tab displays active faults plus a separated cleared/resolved history section with date pills, vertical event timelines, recurrence detection, notes, and UDS `19 06` car-memory data.
+- Firmware version history tracking with change diffs (`Diag`, `Supplier`, `SW`, `Version`), vertical timeline, and Android notification on ECU firmware updates.
+- Room v4 `dtc_events` table, LAN sync, and **Diagnostika / DTC** tab in `telemetry-server` and Home Assistant panel.
+
+### Fixed
+- Fixed `HorizontalPager` stalling halfway between tabs during rapid tab switches across all 4 hubs (`SyncLoopingPager`).
+- Dynamically discover DTC-capable ECUs from the active vehicle's bundled `*_Fields.csv` assets instead of probing ECUs without definitions (eliminating `Can't access asset ...` toasts across all car models).
+
+## [2.2.6] - 2026-12-23
+
+### Changed
+- Tightened Compose UI alignment, spacing, baseline alignment, equal-height metric tiles, dividers, and localized labels across all five hubs, charts, and heatmaps.
+- Decoded raw numeric CAN enum states into readable localized labels on Chameleon, 12V, Leakage, and Climate screens.
+
+### Fixed
+- Treated RFCOMM stream EOF (`-1`) as `IOException` in `BluetoothManager` so Android 14+ disconnects fail fast instead of hanging until timeout.
+- Registered `OnBackPressedCallback` and guarded `isFinishing()` in `CanzeActivity.onPause()` so leaving legacy screens does not drop Bluetooth.
+- Synchronized `Device.initConnection()` poller creation/teardown and `ELM327` init/request methods to prevent concurrent dongle access.
+- Reset `lastCommandWasFreeFrame` on `ELM327.initDevice()`, stripped `\n`/extra `>` prompts, handled `NO DATA`/`STOPPED`, and split multi-frame lines on `[\r\n]+`.
+
 ## [2.2.5] - 2026-12-22
 
 ### Added

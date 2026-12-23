@@ -106,7 +106,7 @@ public class ELM327 extends Device {
     }
 
 
-    public boolean initDevice(int toughness) {
+    public synchronized boolean initDevice(int toughness) {
 
         MainActivity.debug("ELM327: initDevice (" + toughness + ")");
 
@@ -115,8 +115,9 @@ public class ELM327 extends Device {
 
         lastInitProblem = "";
 
-        // ensure the dongle header field is set again
+        // ensure the dongle header field and free-frame state are reset
         lastId = 0;
+        lastCommandWasFreeFrame = false;
 
         // extremely soft, just clear the global error condition
         if (toughness == TOUGHNESS_NONE) {
@@ -510,7 +511,7 @@ public class ELM327 extends Device {
     }
 
     @Override
-    public Message requestFreeFrame(Frame frame) {
+    public synchronized Message requestFreeFrame(Frame frame) {
 
         if (!deviceIsInitialized) {
             return new Message(frame, "-E-Re-initialisation needed", true);
@@ -565,7 +566,7 @@ public class ELM327 extends Device {
     }
 
     @Override
-    public Message requestIsoTpFrame(Frame frame) {
+    public synchronized Message requestIsoTpFrame(Frame frame) {
 
         if (!deviceIsInitialized) {
             return new Message(frame, "-E-Re-initialisation needed", true);
@@ -630,14 +631,14 @@ public class ELM327 extends Device {
             // 022104           ISO-TP single frame - length 2 - payload 2104, which means PID 21 (??), id 04 (see first tab).
             String elmCommand = "0" + (outgoingLength / 2) + frame.getRequestId();
             // send SING frame.
-            elmResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "");
+            elmResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "").replace("\n", "");
         } else {
             int startIndex = 0;
             int endIndex = 12;
             // send FRST frame.
             String elmCommand = String.format("1%03X", outgoingLength / 2) + frame.getRequestId().substring(startIndex, endIndex);
             //flushWithTimeout(500, '>');
-            String elmFlowResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "");
+            String elmFlowResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "").replace("\n", "");
             startIndex = endIndex;
             if (startIndex > outgoingLength) startIndex = outgoingLength;
             endIndex += 14;
@@ -653,14 +654,14 @@ public class ELM327 extends Device {
                     // Since there are no further flow control frames, we just pretent the answer
                     // of each frame is the actual answer and won't change the FlowResponse
                     //flushWithTimeout(500, '>');
-                    elmResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "");
+                    elmResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "").replace("\n", "");
                 } else if (elmFlowResponse.startsWith("30")) {
                     // The receiving ECU expects the next frame of data to be sent, and it will
                     // respond with the next flow control command, or the actual answer. We just
                     // pretent the answer of the frame is both the actual answer as wel as the next
                     // FlowResponse
                     //flushWithTimeout(500, '>');
-                    elmFlowResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "");
+                    elmFlowResponse = sendAndWaitForAnswer(elmCommand, 0, false).replace("\r", "").replace("\n", "");
                     elmResponse = elmFlowResponse;
                 } else {
                     return new Message(frame, "-E-ISOTP tx flow Error:" + elmFlowResponse, true);
@@ -677,11 +678,17 @@ public class ELM327 extends Device {
         // ISOTP receiver starts here
         // clean-up if there is mess around
         elmResponse = elmResponse.trim();
-        if (elmResponse.startsWith(">")) elmResponse = elmResponse.substring(1);
+        while (elmResponse.startsWith(">")) {
+            elmResponse = elmResponse.substring(1).trim();
+        }
 
         // quit on error conditions
         if (elmResponse.compareTo("CAN ERROR") == 0) {
             return new Message(frame, "-E-Can Error", true);
+        } else if (elmResponse.compareTo("NO DATA") == 0) {
+            return new Message(frame, "-E-No data", true);
+        } else if (elmResponse.compareTo("STOPPED") == 0) {
+            return new Message(frame, "-E-Stopped", true);
         } else if (elmResponse.compareTo("?") == 0) {
             return new Message(frame, "-E-Unknown command", true);
         } else if (elmResponse.compareTo("") == 0) {
@@ -717,7 +724,7 @@ public class ELM327 extends Device {
                 // get all remaining 0x2 (NEXT) frames
                 String lines0x1 = sendAndWaitForAnswer(null, 0, framesToReceive);
                 // split into lines with hex data
-                String[] hexDataLines = lines0x1.split("[\\r]+");
+                String[] hexDataLines = lines0x1.split("[\\r\\n]+");
                 int next = 1;
                 for (String hexDataLine : hexDataLines) {
                     // ignore empty lines

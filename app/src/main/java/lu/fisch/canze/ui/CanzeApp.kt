@@ -1,6 +1,5 @@
 package lu.fisch.canze.ui
 
-import android.content.Intent
 import android.content.res.Configuration
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Box
@@ -36,9 +35,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
 import lu.fisch.canze.R
-import lu.fisch.canze.activities.DtcActivity
 import lu.fisch.canze.bridge.CanzeFieldBridge
 import lu.fisch.canze.config.AppConfigStore
 import lu.fisch.canze.dtc.DtcGuideRepository
@@ -216,7 +216,14 @@ fun CanzeApp() {
                                     }
                                 },
                                 icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                                label = { Text(stringResource(tab.labelRes), maxLines = 1) }
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -235,6 +242,7 @@ fun CanzeApp() {
                     ) {
                         TOP_TABS.forEachIndexed { idx, tab ->
                             NavigationRailItem(
+                                modifier = Modifier.weight(1f),
                                 selected = selectedTab == idx,
                                 onClick = {
                                     selectedTab = idx
@@ -247,7 +255,15 @@ fun CanzeApp() {
                                     }
                                 },
                                 icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                                label = { Text(stringResource(tab.labelRes), maxLines = 1) }
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -289,7 +305,6 @@ fun CanzeApp() {
                                 activeHelpKey = routeKeyForDiagnosticsTab(idx)
                             },
                             dtcRepo = dtcRepo,
-                            onOpenLegacyDtc = { context.startActivity(Intent(context, DtcActivity::class.java)) },
                             onExplainMetric = { key -> sheetContent = helpRepo.getMetricHelp(key) },
                             onActiveScreenChanged = { activeHelpKey = it }
                         )

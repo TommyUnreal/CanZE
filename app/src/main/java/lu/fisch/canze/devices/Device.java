@@ -90,6 +90,7 @@ public abstract class Device {
     private int activityFieldIndex = 0;
 
     private volatile boolean pollerActive = false;
+    private final Object pollerLock = new Object();
     volatile Thread pollerThread;
 
     /**
@@ -111,80 +112,90 @@ public abstract class Device {
         if (BluetoothManager.getInstance().isConnected()) {
             MainActivity.debug("Device.initConnection: BT is connected");
             // make sure we only have one poller task
-            if (pollerThread == null || !pollerThread.isAlive()) {
-                MainActivity.debug("Device.initConnection: starting new poller");
-                // post a task to the UI thread
-                setPollerActive(true);
+            synchronized (pollerLock) {
+                if (pollerThread == null || !pollerThread.isAlive()) {
+                    MainActivity.debug("Device.initConnection: starting new poller");
+                    // post a task to the UI thread
+                    setPollerActive(true);
 
-                Runnable r = new Runnable() {
-                    @Override
-                    public void run() {
-                        // if the device has been initialised and we got an answer
-                        // TOUGHNESS_NONE does basically nothing
-                        if (initDevice(deviceIsInitialized ? TOUGHNESS_NONE : TOUGHNESS_HARD)) {
-                            deviceIsInitialized = true;
-                            while (isPollerActive()) {
-                                // MainActivity.debug("Device: inside poller thread");
-                                if (applicationFields.size() + activityFieldsScheduled.size() + activityFieldsAsFastAsPossible.size() == 0
-                                        || !BluetoothManager.getInstance().isConnected()) {
-                                    // MainActivity.debug("Device.poller: no work");
-                                    try {
-                                        if (isPollerActive())
-                                            Thread.sleep(1000);
-                                        else return;
-                                    } catch (Exception e) {
-                                        // ignore a sleep exception
+                    Runnable r = new Runnable() {
+                        @Override
+                        public void run() {
+                            // if the device has been initialised and we got an answer
+                            // TOUGHNESS_NONE does basically nothing
+                            if (initDevice(deviceIsInitialized ? TOUGHNESS_NONE : TOUGHNESS_HARD)) {
+                                deviceIsInitialized = true;
+                                while (isPollerActive()) {
+                                    // MainActivity.debug("Device: inside poller thread");
+                                    if (applicationFields.size() + activityFieldsScheduled.size() + activityFieldsAsFastAsPossible.size() == 0
+                                            || !BluetoothManager.getInstance().isConnected()) {
+                                        // MainActivity.debug("Device.poller: no work");
+                                        try {
+                                            if (isPollerActive())
+                                                Thread.sleep(1000);
+                                            else return;
+                                        } catch (Exception e) {
+                                            // ignore a sleep exception
+                                        }
+                                    }
+                                    // query a field
+                                    else {
+                                        if (isPollerActive()) {
+                                            MainActivity.debug("Device.poller: Doing next query");
+                                            queryNextFilter();
+                                        } else return;
                                     }
                                 }
-                                // query a field
-                                else {
-                                    if (isPollerActive()) {
-                                        MainActivity.debug("Device.poller: Doing next query");
-                                        queryNextFilter();
-                                    } else return;
-                                }
-                            }
-                            // dereference the poller thread (it i stopped now anyway!)
-                            MainActivity.debug("Device.poller stopped");
-                            if (pollerThread == Thread.currentThread()) {
-                                pollerThread = null;
-                            }
-                        } else {
-                            MainActivity.debug("Device.poller: initDevice failed");
-                            deviceIsInitialized = false;
-                            // first check if we have not yet been killed!
-                            boolean shouldRestart = isPollerActive();
-                            setPollerActive(false);
-                            if (pollerThread == Thread.currentThread()) {
-                                pollerThread = null;
-                            }
-                            if (shouldRestart) {
-                                MainActivity.debug("Device.poller: restarting Bluetooth");
-                                // drop the BT connexion and try again
-                                (new Thread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        // stop the BT but don't reset the device registered fields
-                                        MainActivity.getInstance().stopBluetooth(false);
-                                        // reload the BT with filter registration
-                                        MainActivity.getInstance().reloadBluetooth(false);
+                                // dereference the poller thread (it i stopped now anyway!)
+                                MainActivity.debug("Device.poller stopped");
+                                synchronized (pollerLock) {
+                                    if (pollerThread == Thread.currentThread()) {
+                                        pollerThread = null;
                                     }
-                                })).start();
+                                }
+                            } else {
+                                MainActivity.debug("Device.poller: initDevice failed");
+                                deviceIsInitialized = false;
+                                // first check if we have not yet been killed!
+                                boolean shouldRestart = isPollerActive();
+                                setPollerActive(false);
+                                synchronized (pollerLock) {
+                                    if (pollerThread == Thread.currentThread()) {
+                                        pollerThread = null;
+                                    }
+                                }
+                                if (shouldRestart) {
+                                    MainActivity.debug("Device.poller: restarting Bluetooth");
+                                    // drop the BT connexion and try again
+                                    (new Thread(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            // stop the BT but don't reset the device registered fields
+                                            MainActivity.getInstance().stopBluetooth(false);
+                                            // reload the BT with filter registration
+                                            MainActivity.getInstance().reloadBluetooth(false);
+                                        }
+                                    })).start();
+                                }
                             }
                         }
-                    }
-                };
-                pollerThread = new Thread(r);
-                // start the thread
-                pollerThread.start();
-            } // never mind, the BT is active, and the poller thread is running. Nothing to do
+                    };
+                    pollerThread = new Thread(r);
+                    // start the thread
+                    pollerThread.start();
+                } // never mind, the BT is active, and the poller thread is running. Nothing to do
+            }
         } else {
             MainActivity.debug("Device.initConnection: BT is not connected");
-            if (pollerThread != null && pollerThread.isAlive()) {
-                MainActivity.debug("Device.initConnection: stopping poller");
+            Thread threadToJoin;
+            synchronized (pollerLock) {
+                threadToJoin = pollerThread;
                 setPollerActive(false);
+            }
+            if (threadToJoin != null && threadToJoin.isAlive() && threadToJoin != Thread.currentThread()) {
+                MainActivity.debug("Device.initConnection: stopping poller");
                 try {
-                    pollerThread.join();
+                    threadToJoin.join();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }

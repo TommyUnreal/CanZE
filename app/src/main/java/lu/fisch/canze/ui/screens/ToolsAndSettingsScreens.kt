@@ -106,7 +106,8 @@ fun ToolsAndSettingsScreen(
             pendingCount = dao.countUnsyncedSamples() +
                 dao.countUnsyncedTrips() +
                 dao.countUnsyncedCharges() +
-                dao.countUnsyncedSnapshots()
+                dao.countUnsyncedSnapshots() +
+                dao.countUnsyncedDtcEvents()
         }
         lastSyncMs = store.getLastSyncTimeMs()
         lastSyncStatus = store.getLastSyncStatus()
@@ -150,14 +151,16 @@ fun ToolsAndSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Vehicle & Adapter section
         CanzeCard {
             SectionHeader(stringResource(R.string.ui_set_car_header))
             KeyValueRow(stringResource(R.string.ui_set_model), "Renault ZOE Ph1 Q210 (22 kWh)")
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow("VIN", config.vin)
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(stringResource(R.string.ui_set_bt_adapter), config.btDeviceName.ifBlank { stringResource(R.string.ui_set_bt_not_set) })
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,8 +191,11 @@ fun ToolsAndSettingsScreen(
                 )
             }
             KeyValueRow(stringResource(R.string.ui_set_api_url), config.serverUrl)
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(stringResource(R.string.ui_set_upload_mode), if (config.wifiOnlySync) stringResource(R.string.ui_set_wifi_only) else stringResource(R.string.ui_set_any_network))
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(stringResource(R.string.ui_set_pending), "$pendingCount")
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(stringResource(R.string.ui_set_last_sync), lastSyncFormatted)
             Text(
                 text = lastSyncStatus,
@@ -324,6 +330,7 @@ fun ToolsAndSettingsScreen(
 
         CanzeCard {
             KeyValueRow(stringResource(R.string.ui_set_app_version), BuildConfig.VERSION_NAME)
+            HorizontalDivider(color = colors.borderSubtle)
             KeyValueRow(stringResource(R.string.ui_set_branch), BuildConfig.BRANCH)
         }
 

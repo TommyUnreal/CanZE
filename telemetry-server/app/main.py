@@ -60,6 +60,11 @@ class IngestPayload(BaseModel):
     charges: List[Dict[str, Any]] = Field(default_factory=list)
     snapshots: List[Dict[str, Any]] = Field(default_factory=list)
     bmsChargeHistory: List[Dict[str, Any]] = Field(default_factory=list)
+    dtcEvents: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DtcEventNoteUpdate(BaseModel):
+    note: Optional[str] = None
 
 
 class TripMetaUpdate(BaseModel):
@@ -126,6 +131,7 @@ def ingest(payload: IngestPayload, _auth: None = Depends(verify_api_key)) -> Dic
         charges=payload.charges,
         snapshots=payload.snapshots,
         bms_charge_history=payload.bmsChargeHistory,
+        dtc_events=payload.dtcEvents,
     )
     summary = db.get_summary(payload.vin or ZOE_VIN)
     mqtt_pub.publish_summary(summary)
@@ -135,6 +141,32 @@ def ingest(payload: IngestPayload, _auth: None = Depends(verify_api_key)) -> Dic
 @app.get("/api/v1/bms-charges")
 def list_bms_charges() -> Dict[str, Any]:
     return {"items": db.list_bms_charge_history(ZOE_VIN)}
+
+
+@app.get("/api/v1/dtc-events")
+def list_dtc_events(
+    ecu: Optional[str] = Query(default=None),
+    event_type: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> Dict[str, Any]:
+    return db.list_dtc_events(ZOE_VIN, ecu=ecu, event_type=event_type, q=q, limit=limit)
+
+
+@app.patch("/api/v1/dtc-events/{event_id}")
+def patch_dtc_event(event_id: str, body: DtcEventNoteUpdate) -> Dict[str, Any]:
+    ok = db.update_dtc_event_note(ZOE_VIN, event_id, body.note)
+    if not ok:
+        raise HTTPException(status_code=404, detail="DTC event not found")
+    return {"status": "ok", "id": event_id}
+
+
+@app.delete("/api/v1/dtc-events/{event_id}")
+def delete_dtc_event(event_id: str) -> Dict[str, Any]:
+    ok = db.delete_dtc_event(ZOE_VIN, event_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="DTC event not found")
+    return {"status": "ok", "deleted": event_id}
 
 
 @app.get("/api/v1/summary")
@@ -316,9 +348,12 @@ def delete_place(place_id: str) -> Dict[str, Any]:
 
 @app.get("/api/v1/export/{kind}.csv")
 def export_csv(kind: str) -> Response:
-    if kind not in ("trips", "charges"):
+    if kind == "dtc-events":
+        csv_text = db.export_dtc_events_csv(ZOE_VIN)
+    elif kind in ("trips", "charges"):
+        csv_text = db.export_csv(ZOE_VIN, kind)
+    else:
         raise HTTPException(status_code=404, detail="Unsupported export kind")
-    csv_text = db.export_csv(ZOE_VIN, kind)
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",

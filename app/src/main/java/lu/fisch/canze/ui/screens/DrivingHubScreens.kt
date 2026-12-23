@@ -4,6 +4,8 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
+import lu.fisch.canze.ui.components.SyncLoopingPager
 import lu.fisch.canze.ui.components.loopingActualTab
-import lu.fisch.canze.ui.components.loopingNearestTargetPage
 import lu.fisch.canze.ui.components.rememberLoopingPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import lu.fisch.canze.R
@@ -91,41 +95,30 @@ fun DrivingHubScreen(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tabCount = DRIVING_SUBTABS.size
     val pagerState = rememberLoopingPagerState(initialTab = selectedTab, tabCount = tabCount)
-    val currentTab = loopingActualTab(pagerState.currentPage, tabCount)
-    val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(selectedTab) {
-        if (currentTab != selectedTab) {
-            pagerState.animateScrollToPage(
-                loopingNearestTargetPage(pagerState.currentPage, selectedTab, tabCount)
-            )
+    SyncLoopingPager(
+        pagerState = pagerState,
+        selectedTab = selectedTab,
+        tabCount = tabCount,
+        onPageSettled = { settledTab ->
+            onSelectTab(settledTab)
+            onActiveScreenChanged(routeKeyForDrivingTab(settledTab))
         }
-    }
-    LaunchedEffect(currentTab) {
-        if (currentTab != selectedTab) {
-            onSelectTab(currentTab)
-            onActiveScreenChanged(routeKeyForDrivingTab(currentTab))
-        }
-    }
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = if (isLandscape) 6.dp else 8.dp),
+            .padding(horizontal = 12.dp, vertical = if (isLandscape) 6.dp else 8.dp),
         verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
     ) {
         if (!isLandscape) {
             SubtabIconBar(
                 items = DRIVING_SUBTABS,
-                selectedIndex = currentTab,
+                selectedIndex = selectedTab,
                 onSelect = { idx ->
                     onSelectTab(idx)
                     onActiveScreenChanged(routeKeyForDrivingTab(idx))
-                    coroutineScope.launch {
-                        pagerState.animateScrollToPage(
-                            loopingNearestTargetPage(pagerState.currentPage, idx, tabCount)
-                        )
-                    }
                 }
             )
         }
@@ -209,6 +202,7 @@ private fun CockpitDashContent(
         (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f", it.km)
     } ?: "--"
 
+    val hvTempText = fields[Sid.HvTemp]?.format(1) ?: "--"
     val speedText = fields[Sid.RealSpeed]?.formatInt() ?: "--"
     val socText = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--"
     val powerText = if (!hvV.isNaN() && !hvA.isNaN()) String.format(Locale.US, "%+.1f", drivePowerKw) else "--"
@@ -270,23 +264,33 @@ private fun CockpitDashContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.Start
+                        ) {
                             Text(
                                 stringResource(R.string.ui_drv_speed_upper),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text(speedText, style = MaterialTheme.typography.headlineLarge)
+                                Text(
+                                    speedText,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    modifier = Modifier.alignByBaseline()
+                                )
                                 Text(
                                     " km/h",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp)
+                                    modifier = Modifier.alignByBaseline()
                                 )
                             }
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
                                 stringResource(R.string.ui_drv_soc_short_upper),
                                 style = MaterialTheme.typography.labelSmall,
@@ -296,17 +300,21 @@ private fun CockpitDashContent(
                                 Text(
                                     socText,
                                     style = MaterialTheme.typography.headlineLarge,
-                                    color = socColor
+                                    color = socColor,
+                                    modifier = Modifier.alignByBaseline()
                                 )
                                 Text(
                                     " %",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp)
+                                    modifier = Modifier.alignByBaseline()
                                 )
                             }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.End
+                        ) {
                             Text(
                                 stringResource(R.string.ui_drv_range_upper),
                                 style = MaterialTheme.typography.labelSmall,
@@ -316,13 +324,14 @@ private fun CockpitDashContent(
                                 Text(
                                     rangeText,
                                     style = MaterialTheme.typography.headlineLarge,
-                                    color = colors.ok
+                                    color = colors.ok,
+                                    modifier = Modifier.alignByBaseline()
                                 )
                                 Text(
                                     " km",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp)
+                                    modifier = Modifier.alignByBaseline()
                                 )
                             }
                         }
@@ -331,13 +340,20 @@ private fun CockpitDashContent(
                     BiDirectionalPowerBar(powerKw = drivePowerKw)
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     MetricTile(
                         label = stringResource(R.string.ui_drv_trip_distance),
                         value = tripDistText,
                         unit = "km",
                         modifier = Modifier.weight(1f),
                         accentColor = colors.ok,
+                        compact = true,
+                        fillHeight = true,
                         onClick = { onExplainMetric("range") }
                     )
                     MetricTile(
@@ -345,6 +361,8 @@ private fun CockpitDashContent(
                         value = avgSpeedText,
                         unit = "km/h",
                         modifier = Modifier.weight(1f),
+                        compact = true,
+                        fillHeight = true,
                         onClick = { onExplainMetric("consumption") }
                     )
                     MetricTile(
@@ -353,16 +371,25 @@ private fun CockpitDashContent(
                         unit = "kW",
                         modifier = Modifier.weight(1f),
                         accentColor = powerAccent,
+                        compact = true,
+                        fillHeight = true,
                         onClick = { onExplainMetric("power") }
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     MetricTile(
                         label = stringResource(R.string.ui_drv_trip_avg_cons),
                         value = tripConsText,
                         unit = "kWh/100",
                         modifier = Modifier.weight(1f),
                         accentColor = colors.charge,
+                        compact = true,
+                        fillHeight = true,
                         onClick = { onExplainMetric("consumption") }
                     )
                     MetricTile(
@@ -371,35 +398,41 @@ private fun CockpitDashContent(
                         unit = "kWh/100",
                         modifier = Modifier.weight(1f),
                         accentColor = instantAccent,
+                        compact = true,
+                        fillHeight = true,
                         onClick = { onExplainMetric("consumption") }
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.ui_drv_battery_temp),
+                        value = hvTempText,
+                        unit = "°C",
+                        modifier = Modifier.weight(1f),
+                        compact = true,
+                        fillHeight = true,
+                        onClick = { onExplainMetric("hv_temp") }
                     )
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(0.95f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                CanzeLineChart(
-                    title = stringResource(R.string.ui_drv_chart_range_title),
-                    subtitle = tripSubtitle,
-                    series = listOf(
-                        ChartSeries(
-                            label = stringResource(R.string.ui_chg_range),
-                            points = rangePoints,
-                            color = colors.ok,
-                            unit = "km",
-                            yMin = 0.0,
-                            yMax = maxRangeScale,
-                            decimals = 0
-                        )
-                    ),
-                    heightDp = 185,
-                    compact = true,
-                    dualAxis = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            CanzeLineChart(
+                title = stringResource(R.string.ui_drv_chart_range_title),
+                subtitle = tripSubtitle,
+                series = listOf(
+                    ChartSeries(
+                        label = stringResource(R.string.ui_chg_range),
+                        points = rangePoints,
+                        color = colors.ok,
+                        unit = "km",
+                        yMin = 0.0,
+                        yMax = maxRangeScale,
+                        decimals = 0
+                    )
+                ),
+                compact = true,
+                fillHeight = true,
+                dualAxis = false,
+                modifier = Modifier.weight(0.95f).fillMaxHeight()
+            )
         }
     } else {
         Column(
@@ -414,37 +447,75 @@ private fun CockpitDashContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.Start
+                    ) {
                         Text(
                             stringResource(R.string.ui_drv_speed_upper),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(speedText, style = MaterialTheme.typography.displayMedium)
-                            Text(" km/h", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            Text(
+                                speedText,
+                                style = MaterialTheme.typography.displayMedium,
+                                modifier = Modifier.alignByBaseline()
+                            )
+                            Text(
+                                " km/h",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.alignByBaseline()
+                            )
                         }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
                             stringResource(R.string.ui_drv_soc_short_upper),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(socText, style = MaterialTheme.typography.headlineLarge, color = socColor)
-                            Text(" %", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                            Text(
+                                socText,
+                                style = MaterialTheme.typography.displayMedium,
+                                color = socColor,
+                                modifier = Modifier.alignByBaseline()
+                            )
+                            Text(
+                                " %",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.alignByBaseline()
+                            )
                         }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.End
+                    ) {
                         Text(
                             stringResource(R.string.ui_drv_range_upper),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(rangeText, style = MaterialTheme.typography.displayMedium, color = colors.ok)
-                            Text(" km", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            Text(
+                                rangeText,
+                                style = MaterialTheme.typography.displayMedium,
+                                color = colors.ok,
+                                modifier = Modifier.alignByBaseline()
+                            )
+                            Text(
+                                " km",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.alignByBaseline()
+                            )
                         }
                     }
                 }
@@ -452,12 +523,17 @@ private fun CockpitDashContent(
                 BiDirectionalPowerBar(powerKw = drivePowerKw)
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 MetricTile(
                     label = stringResource(R.string.ui_drv_trip_distance),
                     value = tripDistText,
                     unit = "km",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     accentColor = colors.ok,
                     onClick = { onExplainMetric("range") }
                 )
@@ -465,16 +541,21 @@ private fun CockpitDashContent(
                     label = stringResource(R.string.ui_drv_trip_avg_speed),
                     value = avgSpeedText,
                     unit = "km/h",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { onExplainMetric("consumption") }
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 MetricTile(
                     label = stringResource(R.string.ui_drv_trip_avg_cons),
                     value = tripConsText,
                     unit = "kWh/100",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     accentColor = colors.charge,
                     onClick = { onExplainMetric("consumption") }
                 )
@@ -482,19 +563,33 @@ private fun CockpitDashContent(
                     label = stringResource(R.string.ui_drv_rolling_1km_cons),
                     value = rolling1kmText,
                     unit = "kWh/100",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     accentColor = instantAccent,
                     onClick = { onExplainMetric("consumption") }
                 )
             }
-            MetricTile(
-                label = stringResource(R.string.ui_drv_current_power),
-                value = powerText,
-                unit = "kW",
-                modifier = Modifier.fillMaxWidth(),
-                accentColor = powerAccent,
-                onClick = { onExplainMetric("power") }
-            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_current_power),
+                    value = powerText,
+                    unit = "kW",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    accentColor = powerAccent,
+                    onClick = { onExplainMetric("power") }
+                )
+                MetricTile(
+                    label = stringResource(R.string.ui_drv_battery_temp),
+                    value = hvTempText,
+                    unit = "°C",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { onExplainMetric("hv_temp") }
+                )
+            }
 
             CanzeLineChart(
                 title = stringResource(R.string.ui_drv_chart_range_title),
@@ -566,13 +661,14 @@ private fun DrivingOverviewContent(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = if (!soc.isNaN()) String.format(Locale.US, "%.1f", soc) else "--",
-                            style = if (isLandscape) MaterialTheme.typography.displayMedium else NumericStyles.HeroValue
+                            style = if (isLandscape) MaterialTheme.typography.displayMedium else NumericStyles.HeroValue,
+                            modifier = Modifier.alignByBaseline()
                         )
                         Text(
                             text = " %",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 5.dp)
+                            modifier = Modifier.alignByBaseline()
                         )
                     }
                 }
@@ -612,15 +708,15 @@ private fun DrivingOverviewContent(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             heroCard(Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f), onClick = { onExplainMetric("power") })
-                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f), onClick = { onExplainMetric("consumption") })
-                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), accentColor = colors.charge, onClick = { onExplainMetric("hv_temp") })
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f), compact = true, fillHeight = true, onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f), compact = true, fillHeight = true, onClick = { onExplainMetric("consumption") })
+                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), accentColor = colors.charge, compact = true, fillHeight = true, onClick = { onExplainMetric("hv_temp") })
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f), accentColor = colors.ok, onClick = { onExplainMetric("soh") })
-                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f), onClick = { onExplainMetric("power") })
-                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f), accentColor = colors.ok, compact = true, fillHeight = true, onClick = { onExplainMetric("soh") })
+                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f), compact = true, fillHeight = true, onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f), compact = true, fillHeight = true, onClick = { onExplainMetric("range") })
             }
         }
     } else {
@@ -631,17 +727,17 @@ private fun DrivingOverviewContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             heroCard(Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f), onClick = { onExplainMetric("power") })
-                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f), onClick = { onExplainMetric("consumption") })
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_speed), fields[Sid.RealSpeed]?.formatInt() ?: "--", "km/h", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_consumption), fields[Sid.AverageConsumption]?.format(1) ?: "--", "kWh/100", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("consumption") })
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f), accentColor = colors.charge, onClick = { onExplainMetric("hv_temp") })
-                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f), accentColor = colors.ok, onClick = { onExplainMetric("soh") })
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_battery_temp), fields[Sid.HvTemp]?.format(1) ?: "--", "°C", Modifier.weight(1f).fillMaxHeight(), accentColor = colors.charge, onClick = { onExplainMetric("hv_temp") })
+                MetricTile(stringResource(R.string.ui_drv_health_soh), fields[Sid.SOH]?.formatInt() ?: "--", "%", Modifier.weight(1f).fillMaxHeight(), accentColor = colors.ok, onClick = { onExplainMetric("soh") })
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f), onClick = { onExplainMetric("power") })
-                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f), onClick = { onExplainMetric("range") })
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_pedal), fields[Sid.Pedal]?.formatInt() ?: "--", "%", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("power") })
+                MetricTile(stringResource(R.string.ui_drv_odometer), fields[Sid.EVC_Odometer]?.formatInt() ?: "--", "km", Modifier.weight(1f).fillMaxHeight(), onClick = { onExplainMetric("range") })
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -695,7 +791,7 @@ private fun ConsumptionContent(
     val maxSpeedScale = niceCeil(speedPts.maxOfOrNull { it.value } ?: 0.0, 20.0, minVal = 60.0)
     val maxConsScale = niceCeil(consPts.maxOfOrNull { it.value } ?: 0.0, 5.0, minVal = 25.0)
 
-    val chart: @Composable (Int, Boolean) -> Unit = { heightDp, compact ->
+    val chart: @Composable (Int, Boolean, Boolean, Modifier) -> Unit = { heightDp, compact, fillHeight, mod ->
         CanzeLineChart(
             title = stringResource(R.string.ui_drv_chart_speed_cons),
             series = listOf(
@@ -718,8 +814,10 @@ private fun ConsumptionContent(
                     decimals = 1
                 )
             ),
+            modifier = mod,
             heightDp = heightDp,
             compact = compact,
+            fillHeight = fillHeight,
             dualAxis = true
         )
     }
@@ -733,13 +831,14 @@ private fun ConsumptionContent(
                 modifier = Modifier.weight(0.95f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MetricTile(
                         label = stringResource(R.string.ui_drv_avg_consumption),
                         value = avgText,
                         unit = "kWh/100",
                         modifier = Modifier.weight(1f),
                         accentColor = colors.charge,
+                        fillHeight = true,
                         onClick = { onExplainMetric("consumption") }
                     )
                     MetricTile(
@@ -747,17 +846,16 @@ private fun ConsumptionContent(
                         value = torqueText,
                         unit = "Nm",
                         modifier = Modifier.weight(1f),
+                        fillHeight = true,
                         onClick = { onExplainMetric("power") }
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f), accentColor = colors.ok)
-                    MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f), accentColor = colors.warn)
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f), accentColor = colors.ok, fillHeight = true)
+                    MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f), accentColor = colors.warn, fillHeight = true)
                 }
             }
-            Column(modifier = Modifier.weight(1.05f).fillMaxHeight()) {
-                chart(185, true)
-            }
+            chart(185, true, true, Modifier.weight(1.05f).fillMaxHeight())
         }
     } else {
         Column(
@@ -766,12 +864,12 @@ private fun ConsumptionContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile(
                     label = stringResource(R.string.ui_drv_avg_consumption),
                     value = avgText,
-                    unit = "kWh/100km",
-                    modifier = Modifier.weight(1f),
+                    unit = "kWh/100",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     accentColor = colors.charge,
                     onClick = { onExplainMetric("consumption") }
                 )
@@ -779,15 +877,15 @@ private fun ConsumptionContent(
                     label = stringResource(R.string.ui_drv_wheel_torque),
                     value = torqueText,
                     unit = "Nm",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { onExplainMetric("power") }
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f), accentColor = colors.ok)
-                MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f), accentColor = colors.warn)
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_best_avg), bestText, "kWh/100", Modifier.weight(1f).fillMaxHeight(), accentColor = colors.ok)
+                MetricTile(stringResource(R.string.ui_drv_worst_avg), worstText, "kWh/100", Modifier.weight(1f).fillMaxHeight(), accentColor = colors.warn)
             }
-            chart(150, false)
+            chart(150, false, false, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -834,7 +932,7 @@ private fun RangeContent(
         stringResource(R.string.ui_drv_trip_history_label)
     }
 
-    val chart: @Composable (Int, Boolean) -> Unit = { heightDp, compact ->
+    val chart: @Composable (Int, Boolean, Boolean, Modifier) -> Unit = { heightDp, compact, fillHeight, mod ->
         CanzeLineChart(
             title = stringResource(R.string.ui_drv_avail_energy_trip),
             subtitle = tripSubtitle,
@@ -858,21 +956,23 @@ private fun RangeContent(
                     decimals = 0
                 )
             ),
+            modifier = mod,
             heightDp = heightDp,
             compact = compact,
+            fillHeight = fillHeight,
             dualAxis = true,
             leftAxisLabels = listOf("22 kWh", "11 kWh", "0 kWh"),
             rightAxisLabels = listOf("100%", "50%", "0%")
         )
     }
 
-    val controls: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val controls: @Composable ColumnScope.(Boolean) -> Unit = { expandDestCard ->
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MetricTile(
                 stringResource(R.string.ui_drv_car_estimate),
-                if (!carRange.isNaN()) String.format(Locale.US, "%.0f", carRange) else "--",
+                effRange?.let { (if (it.isEstimated) "~" else "") + String.format(Locale.US, "%.0f", it.km) } ?: "--",
                 "km",
-                Modifier.weight(1f),
+                Modifier.weight(1f).fillMaxHeight(),
                 accentColor = colors.ok,
                 onClick = { onExplainMetric("range") }
             )
@@ -880,22 +980,28 @@ private fun RangeContent(
                 stringResource(R.string.ui_drv_canze_estimate),
                 if (!canzeRange.isNaN()) String.format(Locale.US, "%.0f", canzeRange) else "--",
                 "km",
-                Modifier.weight(1f),
+                Modifier.weight(1f).fillMaxHeight(),
                 accentColor = colors.charge,
                 onClick = { onExplainMetric("avail_energy") }
             )
         }
 
-        CanzeCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        CanzeCard(
+            modifier = if (expandDestCard) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            fillHeight = expandDestCard,
+            verticalArrangement = if (expandDestCard) Arrangement.SpaceBetween else Arrangement.Top
+        ) {
             SectionHeader(stringResource(R.string.ui_drv_dest_calc))
             OutlinedTextField(
                 value = destKmText,
                 onValueChange = { destKmText = it.filter { ch -> ch.isDigit() || ch == '.' } },
                 label = { Text(stringResource(R.string.ui_drv_dest_distance)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(4.dp))
+            if (!expandDestCard) Spacer(Modifier.height(4.dp))
             KeyValueRow(
                 label = stringResource(R.string.ui_drv_dest_reserve),
                 value = if (!atDest.isNaN()) String.format(Locale.US, "%.0f km", atDest) else "--",
@@ -918,11 +1024,9 @@ private fun RangeContent(
                 modifier = Modifier.weight(0.9f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                controls()
+                controls(true)
             }
-            Column(modifier = Modifier.weight(1.1f).fillMaxHeight()) {
-                chart(185, true)
-            }
+            chart(185, true, true, Modifier.weight(1.1f).fillMaxHeight())
         }
     } else {
         Column(
@@ -931,8 +1035,8 @@ private fun RangeContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            controls()
-            chart(150, false)
+            controls(false)
+            chart(150, false, false, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -1001,12 +1105,19 @@ private fun SpeedControlContent(
     onExplainMetric: (String) -> Unit,
     isLandscape: Boolean
 ) {
-    val context = LocalContext.current
     val fields = ObserveCanFields(listOf(Sid.RealSpeed, Sid.EVC_Odometer))
     var startTimeMs by remember { mutableLongStateOf(0L) }
     var startOdo by remember { mutableDoubleStateOf(0.0) }
-    var statusText by remember { mutableStateOf(context.getString(R.string.ui_drv_avg_speed_prompt)) }
+    var measurePhase by remember { mutableIntStateOf(0) } // 0=idle, 1=running, 2=finished, 3=reset
+    var finishedDistKm by remember { mutableDoubleStateOf(0.0) }
     var avgSpeedText by remember { mutableStateOf("--") }
+
+    val statusText = when (measurePhase) {
+        1 -> stringResource(R.string.ui_drv_measuring_from_fmt, String.format(Locale.US, "%.1f", startOdo))
+        2 -> stringResource(R.string.ui_drv_finished_dist_fmt, String.format(Locale.US, "%.2f", finishedDistKm))
+        3 -> stringResource(R.string.ui_drv_reset_done)
+        else -> stringResource(R.string.ui_drv_avg_speed_prompt)
+    }
 
     val speed = fields[Sid.RealSpeed]?.formatInt() ?: "--"
     val odo = fields[Sid.EVC_Odometer]?.value ?: Double.NaN
@@ -1019,13 +1130,13 @@ private fun SpeedControlContent(
     ) {
         CanzeCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = if (isLandscape) 8.dp else 12.dp)) {
             SectionHeader(stringResource(R.string.ui_drv_avg_speed_header))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(stringResource(R.string.ui_drv_current_speed), speed, "km/h", modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile(stringResource(R.string.ui_drv_current_speed), speed, "km/h", modifier = Modifier.weight(1f).fillMaxHeight())
                 MetricTile(
                     stringResource(R.string.ui_drv_section_avg_speed),
                     avgSpeedText,
                     "km/h",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     accentColor = CanzeTokens.colors.charge,
                     onClick = { onExplainMetric("consumption") }
                 )
@@ -1040,12 +1151,13 @@ private fun SpeedControlContent(
                         if (startTimeMs == 0L) {
                             startTimeMs = now
                             startOdo = if (!odo.isNaN()) odo else 0.0
-                            statusText = context.getString(R.string.ui_drv_measuring_from_fmt, String.format(Locale.US, "%.1f", startOdo))
+                            measurePhase = 1
                         } else {
                             val hours = (now - startTimeMs) / 3_600_000.0
                             val dist = if (!odo.isNaN()) (odo - startOdo).coerceAtLeast(0.0) else 0.0
                             avgSpeedText = if (hours > 0.0001) String.format(Locale.US, "%.1f", dist / hours) else "--"
-                            statusText = context.getString(R.string.ui_drv_finished_dist_fmt, String.format(Locale.US, "%.2f", dist))
+                            finishedDistKm = dist
+                            measurePhase = 2
                             startTimeMs = 0L
                         }
                     },
@@ -1057,8 +1169,9 @@ private fun SpeedControlContent(
                     onClick = {
                         startTimeMs = 0L
                         startOdo = 0.0
+                        finishedDistKm = 0.0
                         avgSpeedText = "--"
-                        statusText = context.getString(R.string.ui_drv_reset_done)
+                        measurePhase = 3
                     },
                     modifier = Modifier.weight(1f)
                 ) {

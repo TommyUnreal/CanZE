@@ -23,8 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import lu.fisch.canze.R
 import lu.fisch.canze.ui.theme.CanzeTokens
 import lu.fisch.canze.ui.theme.NumericStyles
 import java.util.Locale
@@ -64,9 +67,9 @@ fun CellVoltageHeatmapGrid(
             ) {
                 Text(
                     text = if (isValid) {
-                        String.format(Locale.US, "Cell #%d: %.3f V (Δ %+.0f mV vs avg)", idx + 1, v, deltaMv)
+                        stringResource(R.string.ui_bat_cell_selected_fmt, idx + 1, v, deltaMv)
                     } else {
-                        "Cell #${idx + 1}: --"
+                        stringResource(R.string.ui_bat_cell_selected_empty_fmt, idx + 1)
                     },
                     style = NumericStyles.MonoCode.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -102,7 +105,7 @@ fun CellVoltageHeatmapGrid(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
+                                .height(38.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(tileBg)
                                 .border(if (isSelected) 2.dp else 1.dp, tileBorder, RoundedCornerShape(4.dp))
@@ -112,16 +115,21 @@ fun CellVoltageHeatmapGrid(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = "${idx + 1}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textMuted
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     text = if (isValid) String.format(Locale.US, "%.2f", v) else "--",
                                     style = NumericStyles.MonoCode.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -173,11 +181,11 @@ fun ModuleTemperatureHeatmapGrid(
             ) {
                 Text(
                     text = if (isValid && !avgT.isNaN()) {
-                        String.format(Locale.US, "Module #%d: %.1f °C (Δ %+.1f °C vs avg)", idx + 1, t, t - avgT)
+                        stringResource(R.string.ui_bat_module_selected_fmt, idx + 1, t, t - avgT)
                     } else if (isValid) {
-                        String.format(Locale.US, "Module #%d: %.1f °C", idx + 1, t)
+                        stringResource(R.string.ui_bat_module_selected_no_avg_fmt, idx + 1, t)
                     } else {
-                        "Module #${idx + 1}: -- °C"
+                        stringResource(R.string.ui_bat_module_selected_empty_fmt, idx + 1)
                     },
                     style = NumericStyles.MonoCode.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -216,9 +224,11 @@ fun ModuleTemperatureHeatmapGrid(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "MODUL ${idx + 1}",
+                                    text = stringResource(R.string.ui_bat_module_label_fmt, idx + 1),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textMuted
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(

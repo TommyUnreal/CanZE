@@ -24,6 +24,7 @@ package lu.fisch.canze.activities;
 import android.os.Build;
 import android.os.Bundle;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
@@ -77,6 +78,15 @@ public abstract class CanzeActivity extends AppCompatActivity implements FieldLi
         }*/
 
         super.onCreate(savedInstanceState);
+        // Predictive back (Android 14+): ensure back sets the flag before finishing so we don't drop BT.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (!MainActivity.isSafe()) return;
+                back = true;
+                finish();
+            }
+        });
 
         // save the local theme do it can be used decoding colors for the graphs
         MainActivity.getInstance().setLocalTheme(this.getTheme());
@@ -125,8 +135,8 @@ public abstract class CanzeActivity extends AppCompatActivity implements FieldLi
             return;
         }
 
-        // if we have not pressed the back or home buton
-        if (!back && !widgetClicked) {
+        // if we have not pressed the back or home button (isFinishing = returning to main screen)
+        if (!back && !isFinishing() && !widgetClicked) {
             MainActivity.debug("CanzeActivity: onPause > stopBluetooth");
             // stop the background process, do NOT clear the queue, disconnect
             MainActivity.getInstance().stopBluetooth(false);

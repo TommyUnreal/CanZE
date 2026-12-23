@@ -415,12 +415,21 @@ public class BluetoothManager {
         }
     }
 
+    /**
+     * Android 14+/17+: an RFCOMM stream returns -1 at EOF instead of throwing; callers expect an
+     * IOException when the dongle disconnects.
+     */
+    private int endOfStreamIsAnError(int count) throws IOException {
+        if (count < 0) throw new IOException("Bluetooth socket closed");
+        return count;
+    }
+
     public int read(byte[] buffer) throws IOException {
 
         if (dummyMode || bluetoothSocket == null) return 0;
 
         if (bluetoothSocket.isConnected() && inputStream != null)
-            return inputStream.read(buffer);
+            return endOfStreamIsAnError(inputStream.read(buffer));
         else
             return 0;
     }
@@ -430,7 +439,7 @@ public class BluetoothManager {
         if (dummyMode || bluetoothSocket == null) return -1;
 
         if (bluetoothSocket.isConnected() && inputStream != null)
-            return inputStream.read();
+            return endOfStreamIsAnError(inputStream.read());
         else
             return -1;
     }

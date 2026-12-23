@@ -12,7 +12,15 @@ data class ScannedDtcRecord(
     val code: String,
     val rawId: String,
     val flags: String,
-    val rawDescription: String
+    val rawDescription: String,
+    val firstSeenMs: Long = 0L,
+    val lastSeenMs: Long = 0L,
+    val firstOdometerKm: Double? = null,
+    val lastOdometerKm: Double? = null,
+    val carMileageKm: Int? = null,
+    val carFirstAppearMileageKm: Int? = null,
+    val carOccurrenceCount: Int? = null,
+    val carAgingCount: Int? = null
 )
 
 @Serializable
@@ -31,6 +39,7 @@ data class EcuFirmwareRecord(
 data class DiagnosticsCache(
     val lastDtcScanMs: Long = 0L,
     val scannedEcusCount: Int = 0,
+    val respondedEcusCount: Int = 0,
     val activeDtcs: List<ScannedDtcRecord> = emptyList(),
     val lastFirmwareScanMs: Long = 0L,
     val firmwares: List<EcuFirmwareRecord> = emptyList()
@@ -55,12 +64,23 @@ class DiagnosticsCacheStore(context: Context) {
         }
     }
 
-    fun saveDtcScan(scannedEcusCount: Int, dtcs: List<ScannedDtcRecord>): DiagnosticsCache {
+    fun saveDtcScan(
+        scannedEcusCount: Int,
+        dtcs: List<ScannedDtcRecord>,
+        respondedEcusCount: Int = scannedEcusCount
+    ): DiagnosticsCache {
         val updated = load().copy(
             lastDtcScanMs = System.currentTimeMillis(),
             scannedEcusCount = scannedEcusCount,
+            respondedEcusCount = respondedEcusCount,
             activeDtcs = dtcs
         )
+        persist(updated)
+        return updated
+    }
+
+    fun updateActiveDtcs(dtcs: List<ScannedDtcRecord>): DiagnosticsCache {
+        val updated = load().copy(activeDtcs = dtcs)
         persist(updated)
         return updated
     }

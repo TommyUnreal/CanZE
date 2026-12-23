@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -205,6 +206,7 @@ fun CanzeLineChart(
     modifier: Modifier = Modifier,
     heightDp: Int = 140,
     compact: Boolean = false,
+    fillHeight: Boolean = false,
     dualAxis: Boolean = series.size == 2 && series[0].unit.trim() != series[1].unit.trim(),
     leftAxisLabels: List<String>? = null,
     rightAxisLabels: List<String>? = null,
@@ -285,7 +287,8 @@ fun CanzeLineChart(
 
     CanzeCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = cardPadding
+        contentPadding = cardPadding,
+        fillHeight = fillHeight
     ) {
         // Header row: title + subtitle / range or tap hint
         Row(
@@ -369,7 +372,7 @@ fun CanzeLineChart(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(heightDp.dp),
+                    .let { if (fillHeight) it.weight(1f) else it.height(heightDp.dp) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -383,7 +386,9 @@ fun CanzeLineChart(
             val rightAxisWidth = if (effectiveRightLabels.isNotEmpty()) 48.dp else 0.dp
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (fillHeight) it.weight(1f) else it },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Left Y-axis labels
@@ -391,7 +396,7 @@ fun CanzeLineChart(
                     Column(
                         modifier = Modifier
                             .width(leftAxisWidth)
-                            .height(heightDp.dp)
+                            .let { if (fillHeight) it.fillMaxHeight() else it.height(heightDp.dp) }
                             .padding(end = 4.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End
@@ -402,7 +407,9 @@ fun CanzeLineChart(
                                 text = lbl,
                                 style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
                                 color = if (hasDualAxis) color0 else colors.textMuted,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -415,7 +422,7 @@ fun CanzeLineChart(
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
-                        .height(heightDp.dp)
+                        .let { if (fillHeight) it.fillMaxHeight() else it.height(heightDp.dp) }
                         .onSizeChanged { size ->
                             plotWidthPx = size.width.toFloat().coerceAtLeast(1f)
                         }
@@ -547,7 +554,7 @@ fun CanzeLineChart(
                     Column(
                         modifier = Modifier
                             .width(rightAxisWidth)
-                            .height(heightDp.dp)
+                            .let { if (fillHeight) it.fillMaxHeight() else it.height(heightDp.dp) }
                             .padding(start = 4.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.Start
@@ -558,7 +565,9 @@ fun CanzeLineChart(
                                 text = lbl,
                                 style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
                                 color = color1,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -583,7 +592,9 @@ fun CanzeLineChart(
                         text = formatChartTime(ts, showSeconds),
                         style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
                         color = colors.textMuted,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -614,7 +625,9 @@ fun CanzeLineChart(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -749,7 +762,9 @@ fun CanzeChargingCurveChart(
                             text = String.format(Locale.US, "%.0f kW", v),
                             style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
                             color = colors.charge,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -878,7 +893,9 @@ fun CanzeChargingCurveChart(
                                 text = String.format(Locale.US, "%.0f°C", v),
                                 style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
                                 color = colors.critical,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -896,7 +913,10 @@ fun CanzeChargingCurveChart(
                     Text(
                         text = lbl,
                         style = NumericStyles.MonoCode.copy(fontSize = 10.sp),
-                        color = colors.textMuted
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

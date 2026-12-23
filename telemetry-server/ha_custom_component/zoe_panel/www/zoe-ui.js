@@ -788,6 +788,28 @@ const I18N = {
     tab_charts: "Charts",
     tab_battery: "Battery",
     tab_settings: "Settings",
+    tab_dtc: "Diagnostics",
+    dtc_active: "Active",
+    dtc_recurring: "Recurring",
+    dtc_cleared: "Cleared",
+    dtc_total_events: "Total events",
+    dtc_all_ecus: "All ECUs",
+    dtc_all_events: "All events",
+    dtc_search_ph: "Search code, ECU, title, note…",
+    dtc_empty: "No DTC events recorded yet.",
+    dtc_col_time: "Date & time",
+    dtc_col_ecu: "ECU / Code",
+    dtc_col_event: "Event",
+    dtc_col_title: "Description",
+    dtc_col_odo: "Odometer / ECU",
+    dtc_col_note: "Note",
+    dtc_edit_note: "Edit DTC note",
+    dtc_confirm_delete: "Delete this DTC event from server history?",
+    dtc_ev_DETECTED: "Detected",
+    dtc_ev_CLEARED: "Cleared",
+    dtc_ev_PERSISTED_AFTER_CLEAR: "Persisted",
+    dtc_ev_REAPPEARED: "Reappeared",
+    dtc_ev_RESOLVED_BY_CAR: "Resolved",
     id_col: "ID",
     copy_id_hint: "Click to copy full ID",
     copied_id: "ID copied",
@@ -1018,6 +1040,28 @@ const I18N = {
     tab_charts: "Grafy",
     tab_battery: "Baterie",
     tab_settings: "Nastavení",
+    tab_dtc: "Diagnostika",
+    dtc_active: "Aktivní",
+    dtc_recurring: "Opakované",
+    dtc_cleared: "Smazané",
+    dtc_total_events: "Celkem událostí",
+    dtc_all_ecus: "Všechny ECU",
+    dtc_all_events: "Všechny události",
+    dtc_search_ph: "Hledat kód, ECU, popis, poznámku…",
+    dtc_empty: "Zatím nebyly zaznamenány žádné události DTC.",
+    dtc_col_time: "Datum a čas",
+    dtc_col_ecu: "ECU / Kód",
+    dtc_col_event: "Událost",
+    dtc_col_title: "Popis",
+    dtc_col_odo: "Tachometr / ECU",
+    dtc_col_note: "Poznámka",
+    dtc_edit_note: "Upravit poznámku k DTC",
+    dtc_confirm_delete: "Smazat tuto událost DTC z historie na serveru?",
+    dtc_ev_DETECTED: "Detekováno",
+    dtc_ev_CLEARED: "Smazáno",
+    dtc_ev_PERSISTED_AFTER_CLEAR: "Přetrvalo",
+    dtc_ev_REAPPEARED: "Vrátilo se",
+    dtc_ev_RESOLVED_BY_CAR: "Zmizelo samo",
     id_col: "ID",
     copy_id_hint: "Kliknutím zkopírujete celé ID",
     copied_id: "ID zkopírováno",
@@ -1331,8 +1375,10 @@ class ZoeTelemetryApp extends HTMLElement {
     this.tripsData = { items: [], total: 0, filtered_totals: {}, available_months: [] };
     this.chargesData = { items: [], total: 0, filtered_totals: {}, available_months: [] };
     this.costsData = null;
+    this.dtcData = { items: [], ecus: [], stats: { active: 0, recurring: 0, cleared: 0, total: 0 } };
     this.tripFilter = { month: "", q: "", offset: 0, limit: 25 };
     this.chargeFilter = { month: "", q: "", offset: 0, limit: 25 };
+    this.dtcFilter = { ecu: "ALL", event_type: "ALL", q: "" };
     this.loading = false;
     this.error = "";
     this.modal = null;
@@ -1491,6 +1537,7 @@ class ZoeTelemetryApp extends HTMLElement {
       if (this.tab === "trips") await this.loadTrips(false);
       if (this.tab === "charges") await this.loadCharges(false);
       if (this.tab === "costs") await this.loadCosts(false);
+      if (this.tab === "dtc") await this.loadDtc(false);
     } catch (e) {
       this.error = `Chyba načtení dat: ${e.message}`;
     } finally {
@@ -1524,6 +1571,16 @@ class ZoeTelemetryApp extends HTMLElement {
     if (rerender) this.render();
   }
 
+  async loadDtc(rerender = true) {
+    const p = new URLSearchParams();
+    if (this.dtcFilter.ecu && this.dtcFilter.ecu !== "ALL") p.set("ecu", this.dtcFilter.ecu);
+    if (this.dtcFilter.event_type && this.dtcFilter.event_type !== "ALL") p.set("event_type", this.dtcFilter.event_type);
+    if (this.dtcFilter.q) p.set("q", this.dtcFilter.q);
+    p.set("limit", "200");
+    this.dtcData = await this.api("GET", `dtc-events?${p.toString()}`);
+    if (rerender) this.render();
+  }
+
   async switchTab(tab) {
     this.tab = tab;
     this.error = "";
@@ -1532,6 +1589,7 @@ class ZoeTelemetryApp extends HTMLElement {
       if (tab === "trips") await this.loadTrips();
       if (tab === "charges") await this.loadCharges();
       if (tab === "costs") await this.loadCosts();
+      if (tab === "dtc") await this.loadDtc();
       if (tab === "overview" || tab === "months" || tab === "battery") {
         this.summary = await this.api("GET", "summary");
         this.render();
@@ -2464,6 +2522,84 @@ class ZoeTelemetryApp extends HTMLElement {
     `;
   }
 
+  renderDtc() {
+    const lang = this.resolveLang();
+    const d = this.dtcData || { items: [], ecus: [], stats: {} };
+    const stats = d.stats || {};
+    const items = d.items || [];
+    const ecus = d.ecus || [];
+
+    const badgeCls = (evType) => {
+      if (evType === "CLEARED") return "pill-ok";
+      if (evType === "REAPPEARED" || evType === "PERSISTED_AFTER_CLEAR") return "pill-crit";
+      if (evType === "RESOLVED_BY_CAR") return "pill-accent";
+      return "pill-warn";
+    };
+
+    const rowsHtml = items.length === 0
+      ? `<div class="empty">${ICONS.info}<span>${esc(this.t("dtc_empty"))}</span></div>`
+      : `<div class="table-wrap"><table>
+          <thead><tr>
+            <th>${esc(this.t("dtc_col_time"))}</th>
+            <th>${esc(this.t("dtc_col_ecu"))}</th>
+            <th>${esc(this.t("dtc_col_event"))}</th>
+            <th>${esc(this.t("dtc_col_title"))}</th>
+            <th>${esc(this.t("dtc_col_odo"))}</th>
+            <th>${esc(this.t("dtc_col_note"))}</th>
+            <th></th>
+          </tr></thead>
+          <tbody>
+            ${items.map((r) => {
+              const evLabel = this.t(`dtc_ev_${r.event_type}`) || r.event_type;
+              const odoParts = [];
+              if (r.odometer_km !== null && r.odometer_km !== undefined) odoParts.push(`${fmtInt(r.odometer_km, "--", lang)} km`);
+              if (r.car_mileage_km !== null && r.car_mileage_km !== undefined) odoParts.push(`ECU: ${fmtInt(r.car_mileage_km, "--", lang)} km`);
+              if (r.car_occurrence_count !== null && r.car_occurrence_count !== undefined) odoParts.push(`${r.car_occurrence_count}×`);
+              return `<tr>
+                <td class="mono">${esc(fmtTs(r.timestamp_ms, lang))}</td>
+                <td><span class="mono"><strong>${esc(r.ecu)}</strong> • ${esc(r.code)}</span></td>
+                <td><span class="pill ${badgeCls(r.event_type)}">${esc(evLabel)}</span>${r.is_recurring ? ` <span class="pill pill-crit">${esc(String(r.times_detected || 1))}×</span>` : ""}</td>
+                <td>${esc(r.title_cs || r.raw_id)}</td>
+                <td class="mono">${esc(odoParts.join(" • ") || "--")}</td>
+                <td>${esc(r.note || "")}</td>
+                <td style="white-space:nowrap;">
+                  <button class="btn btn-sm" data-dtc-edit="${esc(r.id)}" title="${esc(this.t("dtc_edit_note"))}">${ICONS.edit}</button>
+                  <button class="btn btn-sm" data-dtc-del="${esc(r.id)}" title="Delete">✕</button>
+                </td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table></div>`;
+
+    return `
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">${esc(this.t("dtc_active"))}</div><div class="kpi-val">${esc(String(stats.active || 0))}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(this.t("dtc_recurring"))}</div><div class="kpi-val" style="color:var(--z-crit);">${esc(String(stats.recurring || 0))}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(this.t("dtc_cleared"))}</div><div class="kpi-val" style="color:var(--z-ok);">${esc(String(stats.cleared || 0))}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(this.t("dtc_total_events"))}</div><div class="kpi-val">${esc(String(stats.total || 0))}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <select id="dtc-ecu">
+            <option value="ALL">${esc(this.t("dtc_all_ecus"))}</option>
+            ${ecus.map((e) => `<option value="${esc(e)}" ${this.dtcFilter.ecu === e ? "selected" : ""}>${esc(e)}</option>`).join("")}
+          </select>
+          <select id="dtc-type">
+            <option value="ALL">${esc(this.t("dtc_all_events"))}</option>
+            ${["DETECTED", "REAPPEARED", "PERSISTED_AFTER_CLEAR", "CLEARED", "RESOLVED_BY_CAR"].map((et) =>
+              `<option value="${et}" ${this.dtcFilter.event_type === et ? "selected" : ""}>${esc(this.t(`dtc_ev_${et}`))}</option>`
+            ).join("")}
+          </select>
+          <input type="text" id="dtc-q" placeholder="${esc(this.t("dtc_search_ph"))}" value="${esc(this.dtcFilter.q || "")}" />
+          <button class="btn btn-sm" id="dtc-apply">${esc(this.t("refresh"))}</button>
+          <button class="btn btn-sm" id="dtc-export">CSV</button>
+        </div>
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
   renderSettings() {
     const mapLbl = this.t("map_link");
     const d = this.summary || {};
@@ -2680,6 +2816,28 @@ class ZoeTelemetryApp extends HTMLElement {
           </div>
         </div>`;
     }
+    if (this.modal.type === "dtc_note") {
+      const r = this.modal.item;
+      return `
+        <div class="modal-backdrop" id="modal-backdrop">
+          <div class="modal" role="dialog" aria-modal="true">
+            <div class="modal-head">
+              <h3>${esc(this.t("dtc_edit_note"))} • ${esc(r.ecu)} ${esc(r.code)}</h3>
+              <button class="btn btn-icon" id="modal-close" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body">
+              <div class="field">
+                <label>${esc(this.t("dtc_col_note"))}</label>
+                <textarea id="mdtc-note" rows="3">${esc(r.note || "")}</textarea>
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button class="btn" id="modal-cancel">${esc(this.t("cancel"))}</button>
+              <button class="btn btn-primary" id="mdtc-save">${esc(this.t("save"))}</button>
+            </div>
+          </div>
+        </div>`;
+    }
     if (this.modal.type === "place") {
       const p = this.modal.item;
       const currencies = ["CZK", "EUR", "PLN", "USD", "GBP", "CHF"];
@@ -2744,6 +2902,7 @@ class ZoeTelemetryApp extends HTMLElement {
       ["costs", this.t("tab_costs"), ICONS.wallet],
       ["months", this.t("tab_charts"), ICONS.months],
       ["battery", this.t("tab_battery"), ICONS.battery],
+      ["dtc", this.t("tab_dtc"), ICONS.info],
       ["settings", this.t("tab_settings"), ICONS.pin],
     ];
 
@@ -2754,6 +2913,7 @@ class ZoeTelemetryApp extends HTMLElement {
     else if (this.tab === "costs") body = this.renderCosts();
     else if (this.tab === "months") body = this.renderMonths();
     else if (this.tab === "battery") body = this.renderBattery();
+    else if (this.tab === "dtc") body = this.renderDtc();
     else if (this.tab === "settings") body = this.renderSettings();
 
     this.shadowRoot.innerHTML = `
@@ -2833,6 +2993,47 @@ class ZoeTelemetryApp extends HTMLElement {
       this.loadTrips();
     });
     root.getElementById("trip-export")?.addEventListener("click", () => this.downloadCsv("trips"));
+    const applyDtcFilters = () => {
+      this.dtcFilter.ecu = root.getElementById("dtc-ecu")?.value || "ALL";
+      this.dtcFilter.event_type = root.getElementById("dtc-type")?.value || "ALL";
+      this.dtcFilter.q = root.getElementById("dtc-q")?.value.trim() || "";
+      this.loadDtc();
+    };
+    root.getElementById("dtc-apply")?.addEventListener("click", applyDtcFilters);
+    root.getElementById("dtc-ecu")?.addEventListener("change", (e) => {
+      this.dtcFilter.ecu = e.target.value;
+      this.loadDtc();
+    });
+    root.getElementById("dtc-type")?.addEventListener("change", (e) => {
+      this.dtcFilter.event_type = e.target.value;
+      this.loadDtc();
+    });
+    root.getElementById("dtc-q")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") applyDtcFilters();
+    });
+    root.getElementById("dtc-export")?.addEventListener("click", () => this.downloadCsv("dtc-events"));
+    root.querySelectorAll("[data-dtc-edit]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = el.dataset.dtcEdit;
+        const item = (this.dtcData?.items || []).find((x) => x.id === id);
+        if (item) {
+          this.modal = { type: "dtc_note", item };
+          this.render();
+        }
+      });
+    });
+    root.querySelectorAll("[data-dtc-del]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        if (!window.confirm(this.t("dtc_confirm_delete"))) return;
+        try {
+          await this.api("DELETE", `dtc-events/${encodeURIComponent(el.dataset.dtcDel)}`);
+          await this.loadDtc();
+        } catch (err) {
+          this.error = `${this.t("error_prefix")} ${err.message}`;
+          this.render();
+        }
+      });
+    });
     root.getElementById("trip-prev")?.addEventListener("click", () => {
       this.tripFilter.offset = Math.max(0, this.tripFilter.offset - this.tripFilter.limit);
       this.loadTrips();
@@ -3255,6 +3456,20 @@ class ZoeTelemetryApp extends HTMLElement {
             this.error = `${this.t("costs_delete_failed")} ${err.message}`;
             this.render();
           }
+        }
+      });
+    }
+    if (this.modal && this.modal.type === "dtc_note") {
+      const r = this.modal.item;
+      root.getElementById("mdtc-save")?.addEventListener("click", async () => {
+        const note = root.getElementById("mdtc-note")?.value.trim() || null;
+        try {
+          await this.api("PATCH", `dtc-events/${encodeURIComponent(r.id)}`, { note });
+          this.modal = null;
+          await this.loadDtc();
+        } catch (e) {
+          this.error = `${this.t("save_failed")} ${e.message}`;
+          this.render();
         }
       });
     }

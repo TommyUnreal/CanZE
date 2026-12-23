@@ -1,4 +1,4 @@
-import "./zoe-ui.js?v=14";
+import "./zoe-ui.js?v=15";
 
 class ZoeHaPanel extends HTMLElement {
   constructor() {

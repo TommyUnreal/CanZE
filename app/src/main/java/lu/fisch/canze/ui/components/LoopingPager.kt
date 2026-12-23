@@ -3,6 +3,8 @@ package lu.fisch.canze.ui.components
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlin.math.abs
 
 internal const val LOOPING_PAGER_CYCLES = 1000
 
@@ -56,3 +58,35 @@ internal fun rememberLoopingPagerState(
     initialPage = loopingInitialPage(initialTab, tabCount),
     pageCount = { loopingPageCount(tabCount) }
 )
+
+/**
+ * Keeps [pagerState] synchronized with [selectedTab] without competing scroll coroutines
+ * and snaps back if an interrupted gesture/animation ever leaves the pager mid-page.
+ */
+@Composable
+internal fun SyncLoopingPager(
+    pagerState: PagerState,
+    selectedTab: Int,
+    tabCount: Int,
+    onPageSettled: (Int) -> Unit
+) {
+    LaunchedEffect(selectedTab) {
+        val settledTab = loopingActualTab(pagerState.settledPage, tabCount)
+        if (settledTab != selectedTab || abs(pagerState.currentPageOffsetFraction) > 0.01f) {
+            pagerState.animateScrollToPage(
+                loopingNearestTargetPage(pagerState.settledPage, selectedTab, tabCount)
+            )
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        val settledTab = loopingActualTab(pagerState.settledPage, tabCount)
+        if (settledTab != selectedTab) {
+            onPageSettled(settledTab)
+        }
+    }
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (!pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.01f) {
+            pagerState.scrollToPage(pagerState.currentPage)
+        }
+    }
+}

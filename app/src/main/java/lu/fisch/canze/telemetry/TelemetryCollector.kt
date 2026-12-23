@@ -327,27 +327,38 @@ object TelemetryCollector {
                 null
             }
 
-            events = detector.process(
-                TelemetryInput(
-                    timestampMs = now,
-                    speedKmh = speed,
-                    odometerKm = odo,
-                    soc = soc,
-                    availEnergyKwh = availE,
-                    batteryTempAvg = hvTemp,
-                    chargingStatus = chaStatus,
-                    chargingPowerKw = chaPower,
-                    lat = loc?.first,
-                    lon = loc?.second,
-                    plugConnected = plug,
-                    hvPowerKw = powerKw,
-                    outsideTemp = outsideTemp
+            events = if (waitingForFullReconnectData) {
+                // Defer finalizing an active charge from a previous session until both
+                // SoC and AvailableEnergy arrive so reconciliation runs with the pre-gap baseline.
+                TripChargeDetector.DetectionEvents()
+            } else {
+                detector.process(
+                    TelemetryInput(
+                        timestampMs = now,
+                        speedKmh = speed,
+                        odometerKm = odo,
+                        soc = soc,
+                        availEnergyKwh = availE,
+                        batteryTempAvg = hvTemp,
+                        chargingStatus = chaStatus,
+                        chargingPowerKw = chaPower,
+                        lat = loc?.first,
+                        lon = loc?.second,
+                        plugConnected = plug,
+                        hvPowerKw = powerKw,
+                        outsideTemp = outsideTemp
+                    )
                 )
-            )
-            // Immediately advance persisted baseline when a live charge finishes so
+            }
+            // Immediately advance persisted baseline when a live charge finishes recently so
             // BmsChargeHistoryReconciler cannot re-emit an overlapping offline charge.
+            // If the finished charge was stale (finalized after a long gap), reconciliation
+            // has already run above and updatedBaseline reflects the new post-gap state.
             val finishedChg = events.finishedCharge
-            val effectiveBaseline = if (finishedChg != null) {
+            val effectiveBaseline = if (
+                finishedChg != null &&
+                (now - finishedChg.endTimeMs) < BmsChargeHistoryReconciler.MIN_GAP_MS
+            ) {
                 ChargeBaseline(
                     timestampMs = now,
                     soc = soc ?: finishedChg.endSoc,
@@ -465,6 +476,27 @@ object TelemetryCollector {
                 aux12 = num(Sid.Aux12V),
                 activeDtcs = activeDtcs
             )
+        }
+    }
+
+    fun recordDtcEvents(context: Context, events: List<DtcEventEntity>) {
+        if (events.isEmpty()) return
+        val ctx = context.applicationContext
+        scope.launch {
+            try {
+                TelemetryDatabase.getInstance(ctx).telemetryDao().insertDtcEvents(events)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun updateDtcEventNote(context: Context, id: String, note: String?) {
+        val ctx = context.applicationContext
+        scope.launch {
+            try {
+                TelemetryDatabase.getInstance(ctx).telemetryDao().updateDtcEventNote(id, note)
+            } catch (_: Exception) {
+            }
         }
     }
 

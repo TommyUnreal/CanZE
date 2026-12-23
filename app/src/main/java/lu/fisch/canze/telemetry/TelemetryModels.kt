@@ -10,7 +10,28 @@ data class IngestPayload(
     val trips: List<TripDto> = emptyList(),
     val charges: List<ChargeDto> = emptyList(),
     val snapshots: List<HealthSnapshotDto> = emptyList(),
-    val bmsChargeHistory: List<BmsChargeHistoryDto> = emptyList()
+    val bmsChargeHistory: List<BmsChargeHistoryDto> = emptyList(),
+    val dtcEvents: List<DtcEventDto> = emptyList()
+)
+
+@Serializable
+data class DtcEventDto(
+    val id: String,
+    val timestampMs: Long,
+    val ecu: String,
+    val code: String,
+    val rawId: String,
+    val eventType: String,
+    val severity: String,
+    val titleCs: String,
+    val flags: String = "",
+    val odometerKm: Double? = null,
+    val carMileageKm: Int? = null,
+    val carOccurrenceCount: Int? = null,
+    val timesDetected: Int = 1,
+    val timesCleared: Int = 0,
+    val isRecurring: Boolean = false,
+    val note: String? = null
 )
 
 @Serializable

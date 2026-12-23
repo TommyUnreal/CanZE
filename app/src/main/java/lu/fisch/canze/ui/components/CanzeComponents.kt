@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,7 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lu.fisch.canze.R
@@ -126,7 +131,10 @@ fun CanzeTopBar(
                         centerContent()
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -148,11 +156,11 @@ fun CanzeTopBar(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     if (syncState != SyncVisualState.IDLE) {
-                        Spacer(Modifier.width(6.dp))
                         val (icon, tint) = when (syncState) {
                             SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
                             SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
@@ -202,55 +210,61 @@ fun CanzeTopBar(
                     }
                 },
                 actions = {
-                    // Compact BT status pill (Vgate iCar BT3.0)
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
-                            .clickable(onClick = onBtClick)
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(end = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        // Compact BT status pill (Vgate iCar BT3.0)
+                        Row(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(dotColor)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = btLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
-                    }
-
-                    // Optional sync badge
-                    if (syncState != SyncVisualState.IDLE) {
-                        Spacer(Modifier.width(6.dp))
-                        val (icon, tint) = when (syncState) {
-                            SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
-                            SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
-                            SyncVisualState.OFFLINE -> Icons.Filled.CloudOff to colors.textMuted
-                            SyncVisualState.IDLE -> Icons.Filled.CloudOff to colors.textMuted
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
+                                .clickable(onClick = onBtClick)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = btLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
 
-                    IconButton(onClick = onHelpClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = stringResource(R.string.ui_help),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        // Optional sync badge
+                        if (syncState != SyncVisualState.IDLE) {
+                            val (icon, tint) = when (syncState) {
+                                SyncVisualState.SYNCING -> Icons.Filled.Sync to colors.charge
+                                SyncVisualState.OK -> Icons.Filled.CloudDone to colors.ok
+                                SyncVisualState.OFFLINE -> Icons.Filled.CloudOff to colors.textMuted
+                                SyncVisualState.IDLE -> Icons.Filled.CloudOff to colors.textMuted
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(onClick = onHelpClick, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = stringResource(R.string.ui_help),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             )
@@ -291,9 +305,14 @@ fun SubtabIconBar(
             .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
             .padding(horizontal = 4.dp, vertical = 3.dp)
     }
+    val horizontalArrangement = if (!inline && !showAllLabels) {
+        Arrangement.SpaceEvenly
+    } else {
+        Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+    }
     Row(
         modifier = rowModifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { idx, item ->
@@ -388,6 +407,8 @@ fun CanzeCard(
     onClick: (() -> Unit)? = null,
     accentColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(14.dp),
+    fillHeight: Boolean = false,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = CanzeTokens.colors
@@ -397,21 +418,32 @@ fun CanzeCard(
         .background(MaterialTheme.colorScheme.surface)
         .border(1.dp, colors.borderSubtle, shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .let {
+            if (fillHeight) {
+                it.fillMaxHeight()
+            } else if (accentColor != null) {
+                it.height(IntrinsicSize.Min)
+            } else {
+                it
+            }
+        }
 
     Box(modifier = baseModifier) {
         if (accentColor != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp)
                     .width(3.dp)
-                    .height(28.dp)
                     .background(accentColor, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
             )
         }
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .let { if (fillHeight) it.fillMaxSize() else it.fillMaxWidth() }
                 .padding(contentPadding),
+            verticalArrangement = verticalArrangement,
             content = content
         )
     }
@@ -425,36 +457,76 @@ fun MetricTile(
     modifier: Modifier = Modifier,
     sublabel: String? = null,
     accentColor: Color? = null,
+    compact: Boolean = false,
+    fillHeight: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val labelStyle = if (compact) {
+        MaterialTheme.typography.labelSmall.copy(
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
+            letterSpacing = 0.2.sp
+        )
+    } else {
+        MaterialTheme.typography.labelSmall
+    }
+    val valueStyle = if (compact) {
+        NumericStyles.TileValue.copy(
+            fontSize = 20.sp,
+            lineHeight = 24.sp
+        )
+    } else {
+        NumericStyles.TileValue
+    }
+    val unitStyle = if (compact) {
+        MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            letterSpacing = 0.sp
+        )
+    } else {
+        MaterialTheme.typography.labelMedium
+    }
+
     CanzeCard(
         modifier = modifier,
         onClick = onClick,
         accentColor = accentColor,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+        contentPadding = if (compact) {
+            PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+        } else {
+            PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+        },
+        fillHeight = fillHeight,
+        verticalArrangement = if (fillHeight) Arrangement.Center else Arrangement.Top
     ) {
         Text(
             text = label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
+            style = labelStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = value,
-                style = NumericStyles.TileValue,
+                style = valueStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alignByBaseline()
             )
             if (unit.isNotEmpty()) {
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
                 Text(
                     text = unit,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = unitStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 3.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alignByBaseline()
                 )
             }
         }
@@ -475,12 +547,13 @@ fun MetricTile(
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    trailing: String? = null
+    trailing: String? = null,
+    topPadding: Dp = 0.dp
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp),
+            .padding(top = topPadding, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -666,6 +739,8 @@ fun KeyValueRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(12.dp))
@@ -673,7 +748,18 @@ fun KeyValueRow(
             text = value,
             style = NumericStyles.CompactValue,
             color = valueColor,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End
         )
     }
+}
+
+/**
+ * Resolves a numeric CAN enum field into its localized label from a string-array resource.
+ */
+fun formatEnumField(value: Double?, labels: Array<String>): String {
+    if (value == null || value.isNaN() || !value.isFinite()) return "--"
+    val idx = value.toInt()
+    return if (idx in labels.indices && labels[idx].isNotBlank()) labels[idx] else idx.toString()
 }

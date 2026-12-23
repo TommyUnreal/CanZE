@@ -93,6 +93,27 @@ data class BatteryHealthSnapshotEntity(
     val synced: Boolean = false
 )
 
+@Entity(tableName = "dtc_events")
+data class DtcEventEntity(
+    @PrimaryKey val id: String,
+    val timestampMs: Long,
+    val ecu: String,
+    val code: String,
+    val rawId: String,
+    val eventType: String,
+    val severity: String,
+    val titleCs: String,
+    val flags: String = "",
+    val odometerKm: Double? = null,
+    val carMileageKm: Int? = null,
+    val carOccurrenceCount: Int? = null,
+    val timesDetected: Int = 1,
+    val timesCleared: Int = 0,
+    val isRecurring: Boolean = false,
+    val note: String? = null,
+    val synced: Boolean = false
+)
+
 @Dao
 interface TelemetryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -143,6 +164,21 @@ interface TelemetryDao {
     @Query("SELECT COUNT(*) FROM health_snapshots WHERE synced = 0")
     suspend fun countUnsyncedSnapshots(): Int
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDtcEvents(events: List<DtcEventEntity>)
+
+    @Query("SELECT * FROM dtc_events WHERE synced = 0 ORDER BY timestampMs ASC LIMIT :limit")
+    suspend fun getUnsyncedDtcEvents(limit: Int = 100): List<DtcEventEntity>
+
+    @Query("UPDATE dtc_events SET synced = 1 WHERE id IN (:ids)")
+    suspend fun markDtcEventsSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM dtc_events WHERE synced = 0")
+    suspend fun countUnsyncedDtcEvents(): Int
+
+    @Query("UPDATE dtc_events SET note = :note, synced = 0 WHERE id = :id")
+    suspend fun updateDtcEventNote(id: String, note: String?)
+
     @Query("DELETE FROM telemetry_samples WHERE synced = 1 AND timestampMs < :olderThanMs")
     suspend fun pruneSyncedSamples(olderThanMs: Long)
 }
@@ -152,9 +188,10 @@ interface TelemetryDao {
         TelemetrySampleEntity::class,
         TripSessionEntity::class,
         ChargeSessionEntity::class,
-        BatteryHealthSnapshotEntity::class
+        BatteryHealthSnapshotEntity::class,
+        DtcEventEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class TelemetryDatabase : RoomDatabase() {
@@ -182,13 +219,42 @@ abstract class TelemetryDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dtc_events` (
+                        `id` TEXT NOT NULL,
+                        `timestampMs` INTEGER NOT NULL,
+                        `ecu` TEXT NOT NULL,
+                        `code` TEXT NOT NULL,
+                        `rawId` TEXT NOT NULL,
+                        `eventType` TEXT NOT NULL,
+                        `severity` TEXT NOT NULL,
+                        `titleCs` TEXT NOT NULL,
+                        `flags` TEXT NOT NULL,
+                        `odometerKm` REAL,
+                        `carMileageKm` INTEGER,
+                        `carOccurrenceCount` INTEGER,
+                        `timesDetected` INTEGER NOT NULL,
+                        `timesCleared` INTEGER NOT NULL,
+                        `isRecurring` INTEGER NOT NULL,
+                        `note` TEXT,
+                        `synced` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): TelemetryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     TelemetryDatabase::class.java,
                     "canze_zoe_telemetry.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
         }
     }

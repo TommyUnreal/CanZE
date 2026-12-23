@@ -26,6 +26,14 @@ val CanzeTypography = Typography(
         letterSpacing = (-0.25).sp,
         fontFeatureSettings = TABULAR_NUMS
     ),
+    headlineLarge = TextStyle(
+        fontFamily = SansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = TABULAR_NUMS
+    ),
     headlineMedium = TextStyle(
         fontFamily = SansFamily,
         fontWeight = FontWeight.SemiBold,
